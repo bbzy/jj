@@ -501,6 +501,7 @@ impl From<WorkspaceStoreError> for CommandError {
 impl From<WorkspaceInitError> for CommandError {
     fn from(err: WorkspaceInitError) -> Self {
         match err {
+            WorkspaceInitError::GitWorkingDirectory => user_error(err),
             WorkspaceInitError::DestinationExists(_) => {
                 user_error("The target repo already exists")
             }
@@ -693,7 +694,6 @@ impl From<TrailerParseError> for CommandError {
 
 #[cfg(feature = "git")]
 mod git {
-    use jj_lib::git::GitCreateWorktreeError;
     use jj_lib::git::GitDefaultRefspecError;
     use jj_lib::git::GitExportError;
     use jj_lib::git::GitFetchError;
@@ -701,7 +701,6 @@ mod git {
     use jj_lib::git::GitPushError;
     use jj_lib::git::GitRefExpansionError;
     use jj_lib::git::GitRemoteManagementError;
-    use jj_lib::git::GitResetHeadError;
     use jj_lib::git::UnexpectedGitBackendError;
     use jj_lib::git_backend::GitRepoAtWorkdirError;
 
@@ -712,8 +711,7 @@ mod git {
     impl From<GitImportError> for CommandError {
         fn from(err: GitImportError) -> Self {
             let hint = match &err {
-                GitImportError::MissingHeadTarget { .. }
-                | GitImportError::MissingRefAncestor { .. } => Some(
+                GitImportError::MissingRefAncestor { .. } => Some(
                     "\
 Is this Git repository a partial clone (cloned with the --filter argument)?
 jj currently does not support partial clones. To use jj with this repository, try re-cloning with \
@@ -789,18 +787,6 @@ jj currently does not support partial clones. To use jj with this repository, tr
     impl From<GitRemoteManagementError> for CommandError {
         fn from(err: GitRemoteManagementError) -> Self {
             user_error(err)
-        }
-    }
-
-    impl From<GitCreateWorktreeError> for CommandError {
-        fn from(err: GitCreateWorktreeError) -> Self {
-            user_error(err)
-        }
-    }
-
-    impl From<GitResetHeadError> for CommandError {
-        fn from(err: GitResetHeadError) -> Self {
-            user_error_with_message("Failed to reset Git HEAD state", err)
         }
     }
 

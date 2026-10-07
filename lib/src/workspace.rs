@@ -72,6 +72,8 @@ use crate::working_copy::WorkingCopyStateError;
 
 #[derive(Error, Debug)]
 pub enum WorkspaceInitError {
+    #[error("Cannot initialize kk in a directory containing .git.")]
+    GitWorkingDirectory,
     #[error("The destination repo ({0}) already exists")]
     DestinationExists(PathBuf),
     #[error("Repo path could not be encoded")]
@@ -96,6 +98,8 @@ pub enum WorkspaceInitError {
 
 #[derive(Error, Debug)]
 pub enum WorkspaceLoadError {
+    #[error("kk does not support workspaces containing a .git directory or worktree file")]
+    GitWorkingDirectory,
     #[error("The repo appears to no longer be at {0}")]
     RepoDoesNotExist(PathBuf),
     #[error("There is no Jujutsu repo in {0}")]
@@ -126,6 +130,10 @@ pub struct Workspace {
 }
 
 fn create_jj_dir(workspace_root: &Path) -> Result<PathBuf, WorkspaceInitError> {
+    if workspace_root.join(".git").symlink_metadata().is_ok() {
+        return Err(WorkspaceInitError::GitWorkingDirectory);
+    }
+
     let jj_dir = workspace_root.join(".jj");
     match std::fs::create_dir(&jj_dir).context(&jj_dir) {
         Ok(()) => Ok(jj_dir),
@@ -230,6 +238,10 @@ impl Workspace {
         workspace_name: &WorkspaceName,
         object_hash: gix::hash::Kind,
     ) -> Result<(Self, Arc<ReadonlyRepo>), WorkspaceInitError> {
+        if workspace_root.join(".git").symlink_metadata().is_ok() {
+            return Err(WorkspaceInitError::GitWorkingDirectory);
+        }
+
         let backend_initializer: &BackendInitializer = &|settings, store_path| {
             let git_settings = settings
                 .git_backend_settings()
@@ -248,100 +260,6 @@ impl Workspace {
             workspace_root,
             workspace_name,
             backend_initializer,
-            signer,
-        )
-        .await
-    }
-
-    /// Initializes a workspace with a new Git backend and Git repo that shares
-    /// the same working copy.
-    #[cfg(feature = "git")]
-    pub async fn init_colocated_git(
-        user_settings: &UserSettings,
-        workspace_root: &Path,
-        workspace_name: &WorkspaceName,
-        object_hash: gix::hash::Kind,
-    ) -> Result<(Self, Arc<ReadonlyRepo>), WorkspaceInitError> {
-        let backend_initializer = |settings: &UserSettings,
-                                   store_path: &Path|
-         -> Result<Box<dyn jj_core::backend::Backend>, _> {
-            // TODO: Clean up path normalization. store_path is canonicalized by
-            // ReadonlyRepo::init(). workspace_root will be canonicalized by
-            // Workspace::new(), but it's not yet here.
-            let store_relative_workspace_root =
-                if let Ok(workspace_root) = dunce::canonicalize(workspace_root) {
-                    jj_local_util::file_util::relative_path(store_path, &workspace_root)
-                } else {
-                    workspace_root.to_owned()
-                };
-            let git_settings = settings
-                .git_backend_settings()
-                .map_err(BackendInitError::new)?;
-            let backend = jj_git_backend::git_backend::GitBackend::init_colocated(
-                &git_settings,
-                store_path,
-                &store_relative_workspace_root,
-                object_hash,
-            )?;
-            Ok(Box::new(backend))
-        };
-        let signer = signer_from_settings(user_settings)?;
-        Self::init_with_backend(
-            user_settings,
-            workspace_root,
-            workspace_name,
-            &backend_initializer,
-            signer,
-        )
-        .await
-    }
-
-    /// Initializes a workspace with an existing Git repo at the specified path.
-    ///
-    /// The `git_repo_path` usually ends with `.git`. It's the path to the Git
-    /// repo directory, not the working directory.
-    #[cfg(feature = "git")]
-    pub async fn init_external_git(
-        user_settings: &UserSettings,
-        workspace_root: &Path,
-        workspace_name: &WorkspaceName,
-        git_repo_path: &Path,
-    ) -> Result<(Self, Arc<ReadonlyRepo>), WorkspaceInitError> {
-        let backend_initializer = |settings: &UserSettings,
-                                   store_path: &Path|
-         -> Result<Box<dyn jj_core::backend::Backend>, _> {
-            // If the git repo is inside the workspace, use a relative path to it so the
-            // whole workspace can be moved without breaking.
-            // TODO: Clean up path normalization. store_path is canonicalized by
-            // ReadonlyRepo::init(). workspace_root will be canonicalized by
-            // Workspace::new(), but it's not yet here.
-            let store_relative_git_repo_path = match (
-                dunce::canonicalize(workspace_root),
-                jj_git_backend::git_backend::canonicalize_git_repo_path(git_repo_path),
-            ) {
-                (Ok(workspace_root), Ok(git_repo_path))
-                    if git_repo_path.starts_with(&workspace_root) =>
-                {
-                    jj_local_util::file_util::relative_path(store_path, &git_repo_path)
-                }
-                _ => git_repo_path.to_owned(),
-            };
-            let git_settings = settings
-                .git_backend_settings()
-                .map_err(BackendInitError::new)?;
-            let backend = jj_git_backend::git_backend::GitBackend::init_external(
-                &git_settings,
-                store_path,
-                &store_relative_git_repo_path,
-            )?;
-            Ok(Box::new(backend))
-        };
-        let signer = signer_from_settings(user_settings)?;
-        Self::init_with_backend(
-            user_settings,
-            workspace_root,
-            workspace_name,
-            &backend_initializer,
             signer,
         )
         .await
@@ -436,6 +354,10 @@ impl Workspace {
         workspace_name: WorkspaceNameBuf,
         operation_workspace_name: Option<&WorkspaceName>,
     ) -> Result<(Self, Arc<ReadonlyRepo>), WorkspaceInitError> {
+        if workspace_root.join(".git").symlink_metadata().is_ok() {
+            return Err(WorkspaceInitError::GitWorkingDirectory);
+        }
+
         let jj_dir = create_jj_dir(workspace_root)?;
 
         let repo_dir = dunce::canonicalize(repo_path).context(repo_path)?;
@@ -671,6 +593,10 @@ impl WorkspaceLoader for DefaultWorkspaceLoader {
         store_factories: &StoreFactories,
         working_copy_factories: &WorkingCopyFactories,
     ) -> Result<Workspace, WorkspaceLoadError> {
+        if self.workspace_root.join(".git").symlink_metadata().is_ok() {
+            return Err(WorkspaceLoadError::GitWorkingDirectory);
+        }
+
         let repo_loader =
             RepoLoader::init_from_file_system(user_settings, &self.repo_path, store_factories)?;
         let working_copy_factory = get_working_copy_factory(self, working_copy_factories)?;
