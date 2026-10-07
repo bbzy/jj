@@ -453,7 +453,7 @@ fn test_git_remote_set_url() {
     ------- stderr -------
     error: the argument '[URL]' cannot be used with '--fetch <FETCH>'
 
-    Usage: jj git remote set-url <REMOTE> <URL>
+    Usage: kk git remote set-url <REMOTE> <URL>
 
     For more information, try '--help'.
     [EOF]
