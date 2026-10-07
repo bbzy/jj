@@ -40,6 +40,7 @@ use jj_core::store::Store;
 use thiserror::Error;
 use tracing::instrument;
 
+use jj_core::backend::CommitId;
 use crate::gitignore::GitIgnoreError;
 use crate::gitignore::GitIgnoreFile;
 use crate::repo::ReadonlyRepo;
@@ -204,6 +205,8 @@ pub enum SnapshotError {
 /// by some `WorkingCopy` implementations.
 #[derive(Clone)]
 pub struct SnapshotOptions<'a> {
+    /// Resolved gitlinks collected from child workspaces before locking this one.
+    pub submodule_updates: &'a [(RepoPathBuf, CommitId)],
     /// The `.gitignore`s to use while snapshotting. The typically come from the
     /// user's configured patterns combined with per-repo patterns.
     // The base_ignores are passed in here rather than being set on the TreeState

@@ -1419,6 +1419,68 @@ impl WorkspaceCommandHelper {
         self.workspace.working_copy()
     }
 
+    #[cfg(feature = "git")]
+    pub(crate) fn command_helper(&self) -> &CommandHelper {
+        &self.env.command
+    }
+
+    #[cfg(feature = "git")]
+    pub(crate) async fn child_workspace_helper(
+        &self,
+        ui: &Ui,
+        root: &Path,
+    ) -> Result<Self, CommandError> {
+        let command = &self.env.command;
+        let (settings, _) = command.settings_for_new_workspace(ui, root)?;
+        let workspace = command.load_workspace_at(root, &settings)?;
+        if workspace.workspace_root() != root || workspace.repo_path() != root.join(".jj/repo") {
+            return Err(user_error(
+                "Submodules require an independent internal kk repository.",
+            ));
+        }
+        let repo = if self.may_snapshot_working_copy {
+            workspace.repo_loader().load_at_head().await?
+        } else {
+            // Read-only parent commands must not reconcile child operation heads.
+            let operation = workspace
+                .repo_loader()
+                .load_operation(workspace.working_copy().operation_id())
+                .await?;
+            workspace.repo_loader().load_at(&operation).await?
+        };
+        command.for_workable_repo(ui, workspace, repo)
+    }
+
+    #[cfg(feature = "git")]
+    pub(crate) async fn check_out_submodule(
+        &mut self,
+        commit: &Commit,
+    ) -> Result<(), CommandError> {
+        self.check_working_copy_writable()?;
+        let old = self.prepare_working_copy_mutation().await?;
+        let mut tx = self.repo().start_transaction();
+        tx.repo_mut().add_head(commit).await?;
+        tx.repo_mut()
+            .edit(self.workspace_name().to_owned(), commit)
+            .await?;
+        tx.repo_mut().rebase_descendants().await?;
+        let repo = tx.commit("check out submodule commit").await?;
+        let stats = self
+            .workspace
+            .check_out(repo.op_id().clone(), Some(&old.tree()), commit)
+            .await
+            .map_err(|err| {
+                crate::command_error::user_error_with_message("Failed to check out submodule", err)
+            })?;
+        self.user_repo = ReadonlyUserRepo::new(repo);
+        if stats.skipped_files != 0 {
+            return Err(user_error(
+                "Submodule checkout was blocked by existing files. Resolve them and retry update.",
+            ));
+        }
+        Ok(())
+    }
+
     pub fn env(&self) -> &WorkspaceCommandEnvironment {
         &self.env
     }
@@ -1970,6 +2032,13 @@ to the current parents may contain changes from multiple commits.
         ui: &Ui,
         config: &SnapshotConfig,
     ) -> Result<SnapshotStats, RunnerError> {
+        #[cfg(feature = "git")]
+        let (pending_submodule_updates, mut submodule_states) =
+            crate::commands::submodule::snapshot_submodules(ui, self)
+                .await
+                .map_err(CliEventSinkError)?;
+        #[cfg(feature = "git")]
+        let submodule_root = self.workspace_root().to_owned();
         let workspace_name = self.workspace_name().to_owned();
         let repo = self.repo().clone();
         let options = config.snapshot_options();
@@ -1986,8 +2055,31 @@ to the current parents may contain changes from multiple commits.
         };
 
         self.user_repo = ReadonlyUserRepo::new(repo);
+        #[cfg(feature = "git")]
+        let mut submodule_updates = Vec::new();
+        #[cfg(feature = "git")]
+        for (path, expected, actual) in pending_submodule_updates {
+            let value = wc_commit
+                .tree()
+                .path_value(&path)
+                .await
+                .map_err(CliEventSinkError)?;
+            if matches!(value.as_normal(), Some(TreeValue::GitSubmodule(id)) if *id == expected) {
+                if let Some(state) = submodule_states
+                    .modules
+                    .get_mut(path.as_internal_file_string())
+                {
+                    state.recorded = Some(actual.hex());
+                }
+                submodule_updates.push((path, actual));
+            }
+        }
         let (new_tree, stats) = {
             let mut options = options;
+            #[cfg(feature = "git")]
+            {
+                options.submodule_updates = &submodule_updates;
+            }
             let progress = crate::progress::snapshot_progress(ui);
             options.progress = progress.as_ref().map(|x| x as _);
             locked_ws.locked_wc().snapshot(&options).await?
@@ -2060,6 +2152,12 @@ to the current parents may contain changes from multiple commits.
         }
 
         if self.options.integrate_operation {
+            #[cfg(feature = "git")]
+            if !submodule_updates.is_empty() {
+                submodule_states
+                    .save(&submodule_root)
+                    .map_err(CliEventSinkError)?;
+            }
             locked_ws
                 .finish(self.user_repo.repo.op_id().clone())
                 .await?;
