@@ -265,6 +265,40 @@ impl Workspace {
         .await
     }
 
+    /// Initializes a Git-backed working copy linked to permanent kk repository storage.
+    #[cfg(feature = "git")]
+    pub async fn init_internal_git_at_repository(
+        user_settings: &UserSettings,
+        workspace_root: &Path,
+        repository_path: &Path,
+        object_hash: gix::hash::Kind,
+    ) -> Result<(Self, Arc<ReadonlyRepo>), WorkspaceInitError> {
+        if workspace_root.join(".git").symlink_metadata().is_ok() {
+            return Err(WorkspaceInitError::GitWorkingDirectory);
+        }
+        let initializer: &BackendInitializer = &|settings, store_path| {
+            Ok(Box::new(crate::git_backend::GitBackend::init_internal(
+                settings,
+                store_path,
+                object_hash,
+            )?))
+        };
+        Self::init_with_factories_at_repo(
+            user_settings,
+            workspace_root,
+            Some(repository_path),
+            initializer,
+            Signer::from_settings(user_settings)?,
+            ReadonlyRepo::default_op_store_initializer(),
+            ReadonlyRepo::default_op_heads_store_initializer(),
+            ReadonlyRepo::default_index_store_initializer(),
+            ReadonlyRepo::default_submodule_store_initializer(),
+            &*default_working_copy_factory(),
+            WorkspaceName::DEFAULT.to_owned(),
+        )
+        .await
+    }
+
     #[expect(clippy::too_many_arguments)]
     pub async fn init_with_factories(
         user_settings: &UserSettings,
@@ -279,10 +313,46 @@ impl Workspace {
         submodule_store_initializer: &SubmoduleStoreInitializer<'_>,
         working_copy_factory: &dyn WorkingCopyFactory,
     ) -> Result<(Self, Arc<ReadonlyRepo>), WorkspaceInitError> {
+        Self::init_with_factories_at_repo(
+            user_settings,
+            workspace_root,
+            None,
+            backend_initializer,
+            signer,
+            workspace_store_initializer,
+            op_store_initializer,
+            op_heads_store_initializer,
+            index_store_initializer,
+            submodule_store_initializer,
+            working_copy_factory,
+            workspace_name,
+        )
+        .await
+    }
+
+    #[expect(clippy::too_many_arguments)]
+    async fn init_with_factories_at_repo(
+        user_settings: &UserSettings,
+        workspace_root: &Path,
+        repository_path: Option<&Path>,
+        backend_initializer: &BackendInitializer<'_>,
+        signer: Signer,
+        workspace_store_initializer: &WorkspaceStoreInitializer<'_>,
+        op_store_initializer: &OpStoreInitializer<'_>,
+        op_heads_store_initializer: &OpHeadsStoreInitializer<'_>,
+        index_store_initializer: &IndexStoreInitializer<'_>,
+        submodule_store_initializer: &SubmoduleStoreInitializer<'_>,
+        working_copy_factory: &dyn WorkingCopyFactory,
+        workspace_name: WorkspaceNameBuf,
+    ) -> Result<(Self, Arc<ReadonlyRepo>), WorkspaceInitError> {
         let jj_dir = create_jj_dir(workspace_root)?;
+        let repo_dir = repository_path
+            .map(Path::to_owned)
+            .unwrap_or_else(|| jj_dir.join("repo"));
+        let mut repository_created = false;
         async {
-            let repo_dir = jj_dir.join("repo");
             std::fs::create_dir(&repo_dir).context(&repo_dir)?;
+            repository_created = true;
             let repo = ReadonlyRepo::init(
                 user_settings,
                 &repo_dir,
@@ -300,6 +370,16 @@ impl Workspace {
                 RepoInitError::OpHeadsStore(err) => WorkspaceInitError::OpHeadsStore(err),
                 RepoInitError::Path(err) => WorkspaceInitError::Path(err),
             })?;
+            if repository_path.is_some() {
+                let pointer = file_util::relative_path(&jj_dir, &repo_dir);
+                let pointer = file_util::slash_path(&pointer);
+                fs::write(
+                    jj_dir.join("repo"),
+                    file_util::path_to_bytes(&pointer)
+                        .map_err(WorkspaceInitError::EncodeRepoPath)?,
+                )
+                .context(jj_dir.join("repo"))?;
+            }
             let (working_copy, repo) = init_working_copy(
                 &repo,
                 workspace_root,
@@ -320,6 +400,9 @@ impl Workspace {
         .await
         .inspect_err(|_err| {
             std::fs::remove_dir_all(jj_dir).ok();
+            if repository_path.is_some() && repository_created {
+                std::fs::remove_dir_all(&repo_dir).ok();
+            }
         })
     }
 
