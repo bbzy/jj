@@ -66,6 +66,8 @@ pub mod id_prefix;
 pub use jj_core::index;
 pub use jj_core::index_store;
 pub use jj_core::iter_util;
+#[cfg(feature = "git")]
+pub mod lfs;
 pub mod local_working_copy;
 pub use jj_core::matchers;
 pub use jj_core::merge;
