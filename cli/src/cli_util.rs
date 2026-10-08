@@ -683,11 +683,40 @@ impl CommandHelper {
                     }
                     WorkingCopyFreshness::WorkingCopyStale
                     | WorkingCopyFreshness::SiblingOperation => {
+                        #[cfg(feature = "git")]
+                        let submodule_checkout = {
+                            drop(locked_ws);
+                            crate::commands::submodule::prepare_checkout(
+                                ui,
+                                &workspace_command,
+                                Some(&stale_wc_commit),
+                                &desired_wc_commit,
+                                true,
+                            )
+                            .await?
+                        };
+                        #[cfg(feature = "git")]
+                        crate::commands::submodule::unload_before_checkout(
+                            &workspace_command,
+                            &submodule_checkout,
+                        )?;
+                        #[cfg(feature = "git")]
+                        let locked_ws = workspace_command
+                            .workspace
+                            .start_working_copy_mutation()
+                            .await?;
                         let stats = update_stale_working_copy(
                             locked_ws,
                             workspace_command.user_repo.repo.op_id().clone(),
                             &stale_wc_commit,
                             &desired_wc_commit,
+                        )
+                        .await?;
+                        #[cfg(feature = "git")]
+                        crate::commands::submodule::finish_checkout(
+                            ui,
+                            &mut workspace_command,
+                            submodule_checkout,
                         )
                         .await?;
                         workspace_command
@@ -1500,10 +1529,27 @@ impl WorkspaceCommandHelper {
         self.user_repo = ReadonlyUserRepo::new(repo);
         if stats.skipped_files != 0 {
             return Err(user_error(
-                "Submodule checkout was blocked by existing files. Resolve them and retry update.",
+                "Submodule checkout was blocked by existing files. Resolve them and retry the checkout.",
             ));
         }
         Ok(())
+    }
+
+    #[cfg(feature = "git")]
+    pub(crate) async fn recheck_out_submodules(
+        &mut self,
+        ui: &Ui,
+        commit: &Commit,
+    ) -> Result<(), CommandError> {
+        if !self.may_update_working_copy {
+            return Ok(());
+        }
+
+        let checkout =
+            crate::commands::submodule::prepare_checkout(ui, self, Some(commit), commit, true)
+                .await?;
+        crate::commands::submodule::unload_before_checkout(self, &checkout)?;
+        crate::commands::submodule::finish_checkout(ui, self, checkout).await
     }
 
     pub fn env(&self) -> &WorkspaceCommandEnvironment {
@@ -2246,15 +2292,18 @@ to the current parents may contain changes from multiple commits.
             helper: self,
             tx,
             id_prefix_context,
+            checkout_requested: false,
         }
     }
 
+    #[cfg_attr(not(feature = "git"), expect(unused_variables))]
     async fn finish_transaction(
         &mut self,
         ui: &Ui,
         mut tx: Transaction,
         description: impl Into<String>,
-    ) -> Result<(), RunnerError> {
+        checkout_requested: bool,
+    ) -> Result<(), CommandError> {
         let old_repo = tx.base_repo().clone();
 
         let maybe_old_wc_commit = old_repo
@@ -2302,6 +2351,31 @@ to the current parents may contain changes from multiple commits.
             maybe_new_wc_commit
         };
 
+        #[cfg(feature = "git")]
+        let submodule_checkout = if self.may_update_working_copy
+            && let Some(new) = &maybe_new_wc_commit
+        {
+            let force = (checkout_requested
+                && maybe_old_wc_commit
+                    .as_ref()
+                    .is_none_or(|old| old.id() != new.id()))
+                || maybe_old_wc_commit
+                    .as_ref()
+                    .is_none_or(|old| old.change_id() != new.change_id());
+            Some(
+                crate::commands::submodule::prepare_checkout(
+                    ui,
+                    self,
+                    maybe_old_wc_commit.as_ref(),
+                    new,
+                    force,
+                )
+                .await?,
+            )
+        } else {
+            None
+        };
+
         self.user_repo = ReadonlyUserRepo::new(
             self.options
                 .maybe_commit_transaction(tx, description)
@@ -2313,6 +2387,11 @@ to the current parents may contain changes from multiple commits.
         // don't leave the working copy in a stale state.
         if self.may_update_working_copy {
             if let Some(new_commit) = &maybe_new_wc_commit {
+                #[cfg(feature = "git")]
+                if let Some(checkout) = &submodule_checkout {
+                    crate::commands::submodule::unload_before_checkout(self, checkout)?;
+                }
+
                 let stats = update_working_copy(
                     &self.user_repo.repo,
                     &mut self.workspace,
@@ -2328,6 +2407,10 @@ to the current parents may contain changes from multiple commits.
                 )
                 .await
                 .map_err(CliEventSinkError)?;
+                #[cfg(feature = "git")]
+                if let Some(checkout) = submodule_checkout {
+                    crate::commands::submodule::finish_checkout(ui, self, checkout).await?;
+                }
             } else {
                 // It seems the workspace was deleted, so we shouldn't try to
                 // update it.
@@ -2737,6 +2820,7 @@ pub struct WorkspaceCommandTransaction<'a> {
     tx: Transaction,
     /// Cache of index built against the current MutableRepo state.
     id_prefix_context: OnceCell<IdPrefixContext>,
+    checkout_requested: bool,
 }
 
 impl WorkspaceCommandTransaction<'_> {
@@ -2770,12 +2854,14 @@ impl WorkspaceCommandTransaction<'_> {
     }
 
     pub fn check_out(&mut self, commit: &Commit) -> Result<Commit, CheckOutCommitError> {
+        self.checkout_requested = true;
         let name = self.helper.workspace_name().to_owned();
         self.id_prefix_context.take(); // invalidate
         self.tx.repo_mut().check_out(name, commit).block_on()
     }
 
     pub fn edit(&mut self, commit: &Commit) -> Result<(), EditCommitError> {
+        self.checkout_requested = true;
         let name = self.helper.workspace_name().to_owned();
         self.id_prefix_context.take(); // invalidate
         self.tx.repo_mut().edit(name, commit).block_on()
@@ -2825,7 +2911,12 @@ impl WorkspaceCommandTransaction<'_> {
     }
 
     pub async fn finish(self, ui: &Ui, description: impl Into<String>) -> Result<(), CommandError> {
-        let Self { helper, mut tx, .. } = self;
+        let Self {
+            helper,
+            mut tx,
+            checkout_requested,
+            ..
+        } = self;
         if !tx.repo().has_changes() {
             writeln!(ui.status(), "Nothing changed.")?;
             return Ok(());
