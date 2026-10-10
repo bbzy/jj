@@ -235,7 +235,10 @@ async fn create_child(
             .load_at_head()
             .await?;
         let live = submodule::child_path(parent.workspace_root(), module_path)?;
-        let store = jj_lib::workspace_store::SimpleWorkspaceStore::load(&repository)?;
+        let store = jj_lib::simple_workspace_store::SimpleWorkspaceStore::load(
+            &repository.join("workspace_store"),
+        )
+        .map_err(|err| submodule::SubmoduleError(err.to_string()))?;
         let name = store
             .entries()?
             .into_iter()

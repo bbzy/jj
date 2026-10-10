@@ -28,7 +28,7 @@ use crate::common::to_toml_value;
 #[test]
 fn test_op_log() {
     let test_env = TestEnvironment::default();
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
     work_dir
         .run_jj(["describe", "-m", "description 0"])
@@ -156,7 +156,7 @@ fn test_op_log() {
 #[test]
 fn test_op_log_with_custom_symbols() {
     let test_env = TestEnvironment::default();
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
     work_dir
         .run_jj(["describe", "-m", "description 0"])
@@ -181,7 +181,7 @@ fn test_op_log_with_custom_symbols() {
 #[test]
 fn test_op_log_with_no_template() {
     let test_env = TestEnvironment::default();
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
 
     let output = work_dir.run_jj(["op", "log", "-T"]);
@@ -226,7 +226,7 @@ fn test_op_log_with_no_template() {
 #[test]
 fn test_op_log_limit() {
     let test_env = TestEnvironment::default();
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
 
     let output = work_dir.run_jj(["op", "log", "-Tdescription", "--limit=1"]);
@@ -239,7 +239,7 @@ fn test_op_log_limit() {
 #[test]
 fn test_op_log_no_graph() {
     let test_env = TestEnvironment::default();
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
 
     let output = work_dir.run_jj(["op", "log", "--no-graph", "--color=always"]);
@@ -269,7 +269,7 @@ fn test_op_log_no_graph() {
 #[test]
 fn test_op_log_reversed() {
     let test_env = TestEnvironment::default();
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
     work_dir
         .run_jj(["describe", "-m", "description 0"])
@@ -360,7 +360,7 @@ fn test_op_log_reversed() {
 #[test]
 fn test_op_log_no_graph_null_terminated() {
     let test_env = TestEnvironment::default();
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
     work_dir.run_jj(["commit", "-m", "message1"]).success();
     work_dir.run_jj(["commit", "-m", "message2"]).success();
@@ -380,7 +380,7 @@ fn test_op_log_no_graph_null_terminated() {
 #[test]
 fn test_op_log_template() -> TestResult {
     let test_env = TestEnvironment::default();
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
     let render = |template| work_dir.run_jj(["op", "log", "-T", template]);
 
@@ -434,7 +434,7 @@ fn test_op_log_template() -> TestResult {
 #[test]
 fn test_op_log_builtin_templates() {
     let test_env = TestEnvironment::default();
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
     // Render without graph to test line ending
     let render = |template| work_dir.run_jj(["op", "log", "-T", template, "--no-graph"]);
@@ -476,7 +476,7 @@ fn test_op_log_builtin_templates() {
 #[test]
 fn test_op_log_word_wrap() {
     let test_env = TestEnvironment::default();
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
     work_dir.write_file("file1", "foo\n".repeat(100));
     work_dir.run_jj(["debug", "snapshot"]).success();
@@ -638,7 +638,7 @@ fn test_op_log_configurable() {
     );
     test_env
         .run_jj_with(|cmd| {
-            cmd.args(["git", "init", "repo"])
+            cmd.args(["init", "repo"])
                 .env_remove("JJ_OP_HOSTNAME")
                 .env_remove("JJ_OP_USERNAME")
         })
@@ -657,7 +657,7 @@ fn test_op_log_configurable() {
 #[test]
 fn test_op_abandon_invalid() {
     let test_env = TestEnvironment::default();
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
 
     // Create a merge operation
@@ -724,7 +724,7 @@ fn test_op_abandon_invalid() {
 #[test]
 fn test_op_abandon_ancestors() {
     let test_env = TestEnvironment::default();
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
 
     work_dir.run_jj(["commit", "-m", "commit 1"]).success();
@@ -844,7 +844,7 @@ fn test_op_abandon_ancestors() {
 #[test]
 fn test_op_abandon_without_updating_working_copy() {
     let test_env = TestEnvironment::default();
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
 
     work_dir.run_jj(["commit", "-m", "commit 1"]).success();
@@ -896,7 +896,7 @@ fn test_op_abandon_without_updating_working_copy() {
 #[test]
 fn test_op_abandon_multiple_heads() {
     let test_env = TestEnvironment::default();
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
 
     // Create 1 base operation + 2 operations to be diverged.
@@ -983,7 +983,7 @@ fn test_op_abandon_multiple_heads() {
 #[test]
 fn test_at_operation_sibling_operation() {
     let test_env = TestEnvironment::default();
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
 
     work_dir.run_jj(["describe", "-m", "initial"]).success();
@@ -1027,7 +1027,7 @@ fn test_at_operation_sibling_operation() {
 #[test]
 fn test_op_recover_from_bad_gc() -> TestResult {
     let test_env = TestEnvironment::default();
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
     let git_object_path = |hex: &str| {
         let (shard, file_name) = hex.split_at(2);
@@ -1138,7 +1138,7 @@ fn test_op_recover_from_bad_gc() -> TestResult {
 #[test]
 fn test_op_corrupted_operation_file() -> TestResult {
     let test_env = TestEnvironment::default();
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
     let op_store_path = work_dir
         .root()
@@ -1181,7 +1181,7 @@ fn test_op_corrupted_operation_file() -> TestResult {
 #[test]
 fn test_op_summary_diff_template() {
     let test_env = TestEnvironment::default();
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
 
     // Tests in color (easier to read with `less -R`)
@@ -1254,12 +1254,12 @@ fn test_op_diff() {
     let test_env = TestEnvironment::default();
     let git_repo_path = test_env.env_root().join("git-repo");
     let git_repo = init_bare_git_repo(&git_repo_path);
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
     work_dir
-        .run_jj(["git", "remote", "add", "origin", "../git-repo"])
+        .run_jj(["remote", "add", "origin", "../git-repo"])
         .success();
-    work_dir.run_jj(["git", "fetch"]).success();
+    work_dir.run_jj(["fetch"]).success();
     work_dir
         .run_jj(["bookmark", "track", "bookmark-1"])
         .success();
@@ -1267,15 +1267,15 @@ fn test_op_diff() {
     // Overview of op log.
     let output = work_dir.run_jj(["op", "log"]);
     insta::assert_snapshot!(output, @"
-    @  3ffa5350aafc test-username@host.example.com default@ 2001-02-03 04:05:10.000 +07:00 - 2001-02-03 04:05:10.000 +07:00
+    @  f15cf6b76db9 test-username@host.example.com default@ 2001-02-03 04:05:10.000 +07:00 - 2001-02-03 04:05:10.000 +07:00
     │  track remote bookmark bookmark-1@origin
     │  args: jj bookmark track bookmark-1
-    ○  0904600576a9 test-username@host.example.com default@ 2001-02-03 04:05:09.000 +07:00 - 2001-02-03 04:05:09.000 +07:00
+    ○  26654742c402 test-username@host.example.com default@ 2001-02-03 04:05:09.000 +07:00 - 2001-02-03 04:05:09.000 +07:00
     │  fetch from git remote(s) origin
-    │  args: jj git fetch
-    ○  0dcdecd46a3d test-username@host.example.com default@ 2001-02-03 04:05:08.000 +07:00 - 2001-02-03 04:05:08.000 +07:00
+    │  args: jj fetch
+    ○  ab3ff4e45d4d test-username@host.example.com default@ 2001-02-03 04:05:08.000 +07:00 - 2001-02-03 04:05:08.000 +07:00
     │  add git remote origin
-    │  args: jj git remote add origin ../git-repo
+    │  args: jj remote add origin ../git-repo
     ○  f63ee16f9553 test-username@host.example.com 2001-02-03 04:05:07.000 +07:00 - 2001-02-03 04:05:07.000 +07:00
     │  add workspace 'default'
     ○  000000000000 root()
@@ -1291,8 +1291,8 @@ fn test_op_diff() {
     ");
     let output = work_dir.run_jj(["op", "diff", "--from", "@", "--to", "@"]);
     insta::assert_snapshot!(output, @"
-    From operation: 3ffa5350aafc (2001-02-03 08:05:10) track remote bookmark bookmark-1@origin
-      To operation: 3ffa5350aafc (2001-02-03 08:05:10) track remote bookmark bookmark-1@origin
+    From operation: f15cf6b76db9 (2001-02-03 08:05:10) track remote bookmark bookmark-1@origin
+      To operation: f15cf6b76db9 (2001-02-03 08:05:10) track remote bookmark bookmark-1@origin
     [EOF]
     ");
 
@@ -1301,8 +1301,8 @@ fn test_op_diff() {
     // @- --to @` (if `@` is not a merge commit).
     let output = work_dir.run_jj(["op", "diff", "--from", "@-", "--to", "@"]);
     insta::assert_snapshot!(output, @"
-    From operation: 0904600576a9 (2001-02-03 08:05:09) fetch from git remote(s) origin
-      To operation: 3ffa5350aafc (2001-02-03 08:05:10) track remote bookmark bookmark-1@origin
+    From operation: 26654742c402 (2001-02-03 08:05:09) fetch from git remote(s) origin
+      To operation: f15cf6b76db9 (2001-02-03 08:05:10) track remote bookmark bookmark-1@origin
 
     Changed local bookmarks:
     bookmark-1:
@@ -1322,7 +1322,7 @@ fn test_op_diff() {
     let output = work_dir.run_jj(["op", "diff", "--from", "0000000"]);
     insta::assert_snapshot!(output, @"
     From operation: 000000000000 root()
-      To operation: 3ffa5350aafc (2001-02-03 08:05:10) track remote bookmark bookmark-1@origin
+      To operation: f15cf6b76db9 (2001-02-03 08:05:10) track remote bookmark bookmark-1@origin
 
     Changed commits:
     ○  + skovwzlu 854c38b8 Commit 4
@@ -1370,7 +1370,7 @@ fn test_op_diff() {
     // Diff from latest operation to root operation
     let output = work_dir.run_jj(["op", "diff", "--to", "0000000"]);
     insta::assert_snapshot!(output, @"
-    From operation: 3ffa5350aafc (2001-02-03 08:05:10) track remote bookmark bookmark-1@origin
+    From operation: f15cf6b76db9 (2001-02-03 08:05:10) track remote bookmark bookmark-1@origin
       To operation: 000000000000 root()
 
     Changed commits:
@@ -1463,24 +1463,24 @@ fn test_op_diff() {
     ");
     let output = work_dir.run_jj(["op", "log"]);
     insta::assert_snapshot!(output, @"
-    @    b9c15f1a05f8 test-username@host.example.com default@ 2001-02-03 04:05:21.000 +07:00 - 2001-02-03 04:05:21.000 +07:00
+    @    540a710c14f9 test-username@host.example.com default@ 2001-02-03 04:05:21.000 +07:00 - 2001-02-03 04:05:21.000 +07:00
     ├─╮  reconcile divergent operations
     │ │  args: jj log
-    ○ │  5470a367827a test-username@host.example.com default@ 2001-02-03 04:05:19.000 +07:00 - 2001-02-03 04:05:19.000 +07:00
+    ○ │  1e4cd743bbbd test-username@host.example.com default@ 2001-02-03 04:05:19.000 +07:00 - 2001-02-03 04:05:19.000 +07:00
     │ │  point bookmark bookmark-1 to commit e8849ae12c709f2321908879bc724fdb2ab8a781
     │ │  args: jj bookmark move bookmark-1 --to @ --allow-backwards
-    │ ○  d8c70e44272d test-username@host.example.com default@ 2001-02-03 04:05:20.000 +07:00 - 2001-02-03 04:05:20.000 +07:00
+    │ ○  ced5db1dd380 test-username@host.example.com default@ 2001-02-03 04:05:20.000 +07:00 - 2001-02-03 04:05:20.000 +07:00
     ├─╯  point bookmark bookmark-1 to commit 4ff6253913375c6ebdddd8423c11df3b3f17e331
     │    args: jj bookmark set bookmark-1 -r bookmark-2@origin --allow-backwards --at-op @-
-    ○  3ffa5350aafc test-username@host.example.com default@ 2001-02-03 04:05:10.000 +07:00 - 2001-02-03 04:05:10.000 +07:00
+    ○  f15cf6b76db9 test-username@host.example.com default@ 2001-02-03 04:05:10.000 +07:00 - 2001-02-03 04:05:10.000 +07:00
     │  track remote bookmark bookmark-1@origin
     │  args: jj bookmark track bookmark-1
-    ○  0904600576a9 test-username@host.example.com default@ 2001-02-03 04:05:09.000 +07:00 - 2001-02-03 04:05:09.000 +07:00
+    ○  26654742c402 test-username@host.example.com default@ 2001-02-03 04:05:09.000 +07:00 - 2001-02-03 04:05:09.000 +07:00
     │  fetch from git remote(s) origin
-    │  args: jj git fetch
-    ○  0dcdecd46a3d test-username@host.example.com default@ 2001-02-03 04:05:08.000 +07:00 - 2001-02-03 04:05:08.000 +07:00
+    │  args: jj fetch
+    ○  ab3ff4e45d4d test-username@host.example.com default@ 2001-02-03 04:05:08.000 +07:00 - 2001-02-03 04:05:08.000 +07:00
     │  add git remote origin
-    │  args: jj git remote add origin ../git-repo
+    │  args: jj remote add origin ../git-repo
     ○  f63ee16f9553 test-username@host.example.com 2001-02-03 04:05:07.000 +07:00 - 2001-02-03 04:05:07.000 +07:00
     │  add workspace 'default'
     ○  000000000000 root()
@@ -1494,8 +1494,8 @@ fn test_op_diff() {
     // Diff between the first parent of the merge operation and the merge operation.
     let output = work_dir.run_jj(["op", "diff", "--from", first_parent_id, "--to", op_id]);
     insta::assert_snapshot!(output, @"
-    From operation: 5470a367827a (2001-02-03 08:05:19) point bookmark bookmark-1 to commit e8849ae12c709f2321908879bc724fdb2ab8a781
-      To operation: b9c15f1a05f8 (2001-02-03 08:05:21) reconcile divergent operations
+    From operation: 1e4cd743bbbd (2001-02-03 08:05:19) point bookmark bookmark-1 to commit e8849ae12c709f2321908879bc724fdb2ab8a781
+      To operation: 540a710c14f9 (2001-02-03 08:05:21) reconcile divergent operations
 
     Changed local bookmarks:
     bookmark-1:
@@ -1510,8 +1510,8 @@ fn test_op_diff() {
     // operation.
     let output = work_dir.run_jj(["op", "diff", "--from", second_parent_id, "--to", op_id]);
     insta::assert_snapshot!(output, @"
-    From operation: d8c70e44272d (2001-02-03 08:05:20) point bookmark bookmark-1 to commit 4ff6253913375c6ebdddd8423c11df3b3f17e331
-      To operation: b9c15f1a05f8 (2001-02-03 08:05:21) reconcile divergent operations
+    From operation: ced5db1dd380 (2001-02-03 08:05:20) point bookmark bookmark-1 to commit 4ff6253913375c6ebdddd8423c11df3b3f17e331
+      To operation: 540a710c14f9 (2001-02-03 08:05:21) reconcile divergent operations
 
     Changed local bookmarks:
     bookmark-1:
@@ -1524,7 +1524,7 @@ fn test_op_diff() {
 
     // Test fetching from git remote.
     modify_git_repo(git_repo);
-    let output = work_dir.run_jj(["git", "fetch"]);
+    let output = work_dir.run_jj(["fetch"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Fetching from Git remotes: origin
@@ -1537,8 +1537,8 @@ fn test_op_diff() {
     ");
     let output = work_dir.run_jj(["op", "diff"]);
     insta::assert_snapshot!(output, @"
-    From operation: b9c15f1a05f8 (2001-02-03 08:05:21) reconcile divergent operations
-      To operation: 27ca90f1f1aa (2001-02-03 08:05:25) fetch from git remote(s) origin
+    From operation: 540a710c14f9 (2001-02-03 08:05:21) reconcile divergent operations
+      To operation: e0f2f4eb1807 (2001-02-03 08:05:25) fetch from git remote(s) origin
 
     Changed commits:
     ○  + kulxwnxm e1a239a5 bookmark-2@origin | Commit 5
@@ -1586,8 +1586,8 @@ fn test_op_diff() {
     ");
     let output = work_dir.run_jj(["op", "diff"]);
     insta::assert_snapshot!(output, @"
-    From operation: 27ca90f1f1aa (2001-02-03 08:05:25) fetch from git remote(s) origin
-      To operation: 88891da47fd5 (2001-02-03 08:05:27) create bookmark bookmark-2 pointing to commit e1a239a57eb15cefc5910198befbbbe2b43c47af
+    From operation: e0f2f4eb1807 (2001-02-03 08:05:25) fetch from git remote(s) origin
+      To operation: 8bcad6d1b895 (2001-02-03 08:05:27) create bookmark bookmark-2 pointing to commit e1a239a57eb15cefc5910198befbbbe2b43c47af
 
     Changed local bookmarks:
     bookmark-2:
@@ -1605,8 +1605,8 @@ fn test_op_diff() {
     ");
     let output = work_dir.run_jj(["op", "diff"]);
     insta::assert_snapshot!(output, @"
-    From operation: 88891da47fd5 (2001-02-03 08:05:27) create bookmark bookmark-2 pointing to commit e1a239a57eb15cefc5910198befbbbe2b43c47af
-      To operation: b4c48d630208 (2001-02-03 08:05:29) track remote bookmark bookmark-2@origin
+    From operation: 8bcad6d1b895 (2001-02-03 08:05:27) create bookmark bookmark-2 pointing to commit e1a239a57eb15cefc5910198befbbbe2b43c47af
+      To operation: f4df9fe3fd6b (2001-02-03 08:05:29) track remote bookmark bookmark-2@origin
 
     Changed remote bookmarks:
     bookmark-2@origin:
@@ -1625,8 +1625,8 @@ fn test_op_diff() {
     ");
     let output = work_dir.run_jj(["op", "diff"]);
     insta::assert_snapshot!(output, @"
-    From operation: 88891da47fd5 (2001-02-03 08:05:27) create bookmark bookmark-2 pointing to commit e1a239a57eb15cefc5910198befbbbe2b43c47af
-      To operation: b4c48d630208 (2001-02-03 08:05:29) track remote bookmark bookmark-2@origin
+    From operation: 8bcad6d1b895 (2001-02-03 08:05:27) create bookmark bookmark-2 pointing to commit e1a239a57eb15cefc5910198befbbbe2b43c47af
+      To operation: f4df9fe3fd6b (2001-02-03 08:05:29) track remote bookmark bookmark-2@origin
 
     Changed remote bookmarks:
     bookmark-2@origin:
@@ -1646,8 +1646,8 @@ fn test_op_diff() {
     ");
     let output = work_dir.run_jj(["op", "diff"]);
     insta::assert_snapshot!(output, @"
-    From operation: b4c48d630208 (2001-02-03 08:05:29) track remote bookmark bookmark-2@origin
-      To operation: 0204807afb19 (2001-02-03 08:05:33) new empty commit
+    From operation: f4df9fe3fd6b (2001-02-03 08:05:29) track remote bookmark bookmark-2@origin
+      To operation: e98dabdd57db (2001-02-03 08:05:33) new empty commit
 
     Changed commits:
     ○  + qmkrwlvp 96f3a57c (empty) new commit
@@ -1667,8 +1667,8 @@ fn test_op_diff() {
     ");
     let output = work_dir.run_jj(["op", "diff"]);
     insta::assert_snapshot!(output, @"
-    From operation: 0204807afb19 (2001-02-03 08:05:33) new empty commit
-      To operation: 86d220e10337 (2001-02-03 08:05:35) point bookmark bookmark-1 to commit 96f3a57c9a4a4ae7bb45d1eafe32fe3b6e33f458
+    From operation: e98dabdd57db (2001-02-03 08:05:33) new empty commit
+      To operation: 85260d510ce7 (2001-02-03 08:05:35) point bookmark bookmark-1 to commit 96f3a57c9a4a4ae7bb45d1eafe32fe3b6e33f458
 
     Changed local bookmarks:
     bookmark-1:
@@ -1690,8 +1690,8 @@ fn test_op_diff() {
     ");
     let output = work_dir.run_jj(["op", "diff"]);
     insta::assert_snapshot!(output, @"
-    From operation: 86d220e10337 (2001-02-03 08:05:35) point bookmark bookmark-1 to commit 96f3a57c9a4a4ae7bb45d1eafe32fe3b6e33f458
-      To operation: 54a4e5941913 (2001-02-03 08:05:37) delete bookmark bookmark-2
+    From operation: 85260d510ce7 (2001-02-03 08:05:35) point bookmark bookmark-1 to commit 96f3a57c9a4a4ae7bb45d1eafe32fe3b6e33f458
+      To operation: bafc4ba19edc (2001-02-03 08:05:37) delete bookmark bookmark-2
 
     Changed local bookmarks:
     bookmark-2:
@@ -1701,7 +1701,7 @@ fn test_op_diff() {
     ");
 
     // Test pushing to Git remote.
-    let output = work_dir.run_jj(["git", "push", "--tracked", "--deleted"]);
+    let output = work_dir.run_jj(["push", "--tracked", "--deleted"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Changes to push to origin:
@@ -1711,8 +1711,8 @@ fn test_op_diff() {
     ");
     let output = work_dir.run_jj(["op", "diff"]);
     insta::assert_snapshot!(output, @"
-    From operation: 54a4e5941913 (2001-02-03 08:05:37) delete bookmark bookmark-2
-      To operation: 7dd528b0ef00 (2001-02-03 08:05:39) push all tracked bookmarks/tags to git remote origin
+    From operation: bafc4ba19edc (2001-02-03 08:05:37) delete bookmark bookmark-2
+      To operation: 09465610f9cf (2001-02-03 08:05:39) push all tracked bookmarks/tags to git remote origin
 
     Changed remote bookmarks:
     bookmark-1@origin:
@@ -1729,8 +1729,8 @@ fn test_op_diff() {
     work_dir.run_jj(["tag", "set", "-r@-", "tag1"]).success();
     let output = work_dir.run_jj(["op", "diff"]);
     insta::assert_snapshot!(output, @"
-    From operation: ed6b1350af5c (2001-02-03 08:05:41) new empty commit
-      To operation: 541dc386a77b (2001-02-03 08:05:42) set tag tag1 to commit 96f3a57c9a4a4ae7bb45d1eafe32fe3b6e33f458
+    From operation: 35ddbafedfc9 (2001-02-03 08:05:41) new empty commit
+      To operation: 715b7a90b2e8 (2001-02-03 08:05:42) set tag tag1 to commit 96f3a57c9a4a4ae7bb45d1eafe32fe3b6e33f458
 
     Changed local tags:
     tag1:
@@ -1745,8 +1745,8 @@ fn test_op_diff() {
         .success();
     let output = work_dir.run_jj(["op", "diff"]);
     insta::assert_snapshot!(output, @"
-    From operation: 541dc386a77b (2001-02-03 08:05:42) set tag tag1 to commit 96f3a57c9a4a4ae7bb45d1eafe32fe3b6e33f458
-      To operation: 04e07f7e7a54 (2001-02-03 08:05:44) set tag tag1 to commit 0dee631320b13c6a6542c80bced33b9dd29f6bf0
+    From operation: 715b7a90b2e8 (2001-02-03 08:05:42) set tag tag1 to commit 96f3a57c9a4a4ae7bb45d1eafe32fe3b6e33f458
+      To operation: ea596efec877 (2001-02-03 08:05:44) set tag tag1 to commit 0dee631320b13c6a6542c80bced33b9dd29f6bf0
 
     Changed local tags:
     tag1:
@@ -1759,8 +1759,8 @@ fn test_op_diff() {
     work_dir.run_jj(["tag", "delete", "tag1"]).success();
     let output = work_dir.run_jj(["op", "diff"]);
     insta::assert_snapshot!(output, @"
-    From operation: 04e07f7e7a54 (2001-02-03 08:05:44) set tag tag1 to commit 0dee631320b13c6a6542c80bced33b9dd29f6bf0
-      To operation: 0589e3039638 (2001-02-03 08:05:46) delete tag tag1
+    From operation: ea596efec877 (2001-02-03 08:05:44) set tag tag1 to commit 0dee631320b13c6a6542c80bced33b9dd29f6bf0
+      To operation: bc9d02d6d807 (2001-02-03 08:05:46) delete tag tag1
 
     Changed local tags:
     tag1:
@@ -1773,7 +1773,7 @@ fn test_op_diff() {
 #[test]
 fn test_op_diff_patch() {
     let test_env = TestEnvironment::default();
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
 
     // Update working copy with a single file and create new commit.
@@ -1883,7 +1883,7 @@ fn test_op_diff_patch() {
 #[test]
 fn test_op_diff_sibling() {
     let test_env = TestEnvironment::default();
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
 
     let output = work_dir
@@ -2043,7 +2043,7 @@ fn test_op_diff_sibling() {
 #[test]
 fn test_op_diff_divergent_change() {
     let test_env = TestEnvironment::default();
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
 
     // Initial change
@@ -2274,7 +2274,7 @@ fn test_op_diff_divergent_change() {
 #[test]
 fn test_op_diff_at_merge_op_with_rebased_commits() {
     let test_env = TestEnvironment::default();
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
 
     // Create merge operation that rebases descendant commits
@@ -2357,7 +2357,7 @@ fn test_op_diff_word_wrap() {
     let git_repo_path = test_env.env_root().join("git-repo");
     init_bare_git_repo(&git_repo_path);
     test_env
-        .run_jj_in(".", ["git", "clone", "git-repo", "repo"])
+        .run_jj_in(".", ["clone", "git-repo", "repo"])
         .success();
     let work_dir = test_env.work_dir("repo");
     let render = |args: &[&str], columns: u32, word_wrap: bool| {
@@ -2376,8 +2376,8 @@ fn test_op_diff_word_wrap() {
 
     // ui.log-word-wrap option works, and diff stat respects content width
     insta::assert_snapshot!(render(&["op", "diff", "--from=@---", "--stat"], 40, true), @"
-    From operation: 267d2e28edfc (2001-02-03 08:05:07) add git remote origin
-      To operation: 27d1c8bca003 (2001-02-03 08:05:08) snapshot working copy
+    From operation: e8a3a3eb40a1 (2001-02-03 08:05:07) add git remote origin
+      To operation: 38a285b2e01e (2001-02-03 08:05:08) snapshot working copy
 
     Changed commits:
     ○  + sqpuoqvx f6f32c19 (no description
@@ -2444,8 +2444,8 @@ fn test_op_diff_word_wrap() {
     let config = r#"templates.commit_summary='"0 1 2 3 4 5 6 7 8 9"'"#;
     insta::assert_snapshot!(
         render(&["op", "diff", "--from=@---", "--config", config], 10, true), @"
-    From operation: 267d2e28edfc (2001-02-03 08:05:07) add git remote origin
-      To operation: 27d1c8bca003 (2001-02-03 08:05:08) snapshot working copy
+    From operation: e8a3a3eb40a1 (2001-02-03 08:05:07) add git remote origin
+      To operation: 38a285b2e01e (2001-02-03 08:05:08) snapshot working copy
 
     Changed
     commits:
@@ -2543,12 +2543,12 @@ fn test_op_show() {
     let test_env = TestEnvironment::default();
     let git_repo_path = test_env.env_root().join("git-repo");
     let git_repo = init_bare_git_repo(&git_repo_path);
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
     work_dir
-        .run_jj(["git", "remote", "add", "origin", "../git-repo"])
+        .run_jj(["remote", "add", "origin", "../git-repo"])
         .success();
-    work_dir.run_jj(["git", "fetch"]).success();
+    work_dir.run_jj(["fetch"]).success();
     work_dir
         .run_jj(["bookmark", "track", "bookmark-1"])
         .success();
@@ -2556,15 +2556,15 @@ fn test_op_show() {
     // Overview of op log.
     let output = work_dir.run_jj(["op", "log"]);
     insta::assert_snapshot!(output, @"
-    @  3ffa5350aafc test-username@host.example.com default@ 2001-02-03 04:05:10.000 +07:00 - 2001-02-03 04:05:10.000 +07:00
+    @  f15cf6b76db9 test-username@host.example.com default@ 2001-02-03 04:05:10.000 +07:00 - 2001-02-03 04:05:10.000 +07:00
     │  track remote bookmark bookmark-1@origin
     │  args: jj bookmark track bookmark-1
-    ○  0904600576a9 test-username@host.example.com default@ 2001-02-03 04:05:09.000 +07:00 - 2001-02-03 04:05:09.000 +07:00
+    ○  26654742c402 test-username@host.example.com default@ 2001-02-03 04:05:09.000 +07:00 - 2001-02-03 04:05:09.000 +07:00
     │  fetch from git remote(s) origin
-    │  args: jj git fetch
-    ○  0dcdecd46a3d test-username@host.example.com default@ 2001-02-03 04:05:08.000 +07:00 - 2001-02-03 04:05:08.000 +07:00
+    │  args: jj fetch
+    ○  ab3ff4e45d4d test-username@host.example.com default@ 2001-02-03 04:05:08.000 +07:00 - 2001-02-03 04:05:08.000 +07:00
     │  add git remote origin
-    │  args: jj git remote add origin ../git-repo
+    │  args: jj remote add origin ../git-repo
     ○  f63ee16f9553 test-username@host.example.com 2001-02-03 04:05:07.000 +07:00 - 2001-02-03 04:05:07.000 +07:00
     │  add workspace 'default'
     ○  000000000000 root()
@@ -2581,7 +2581,7 @@ fn test_op_show() {
     // Showing the latest operation.
     let output = work_dir.run_jj(["op", "show", "@"]);
     insta::assert_snapshot!(output, @"
-    3ffa5350aafc test-username@host.example.com default@ 2001-02-03 04:05:10.000 +07:00 - 2001-02-03 04:05:10.000 +07:00
+    f15cf6b76db9 test-username@host.example.com default@ 2001-02-03 04:05:10.000 +07:00 - 2001-02-03 04:05:10.000 +07:00
     track remote bookmark bookmark-1@origin
     args: jj bookmark track bookmark-1
 
@@ -2603,9 +2603,9 @@ fn test_op_show() {
     // Showing a given operation.
     let output = work_dir.run_jj(["op", "show", "@-"]);
     insta::assert_snapshot!(output, @"
-    0904600576a9 test-username@host.example.com default@ 2001-02-03 04:05:09.000 +07:00 - 2001-02-03 04:05:09.000 +07:00
+    26654742c402 test-username@host.example.com default@ 2001-02-03 04:05:09.000 +07:00 - 2001-02-03 04:05:09.000 +07:00
     fetch from git remote(s) origin
-    args: jj git fetch
+    args: jj fetch
 
     Changed commits:
     ○  + skovwzlu 854c38b8 Commit 4
@@ -2666,7 +2666,7 @@ fn test_op_show() {
     // Showing a merge operation is empty.
     let output = work_dir.run_jj(["op", "show"]);
     insta::assert_snapshot!(output, @"
-    e2bef88e4bed test-username@host.example.com default@ 2001-02-03 04:05:17.000 +07:00 - 2001-02-03 04:05:17.000 +07:00
+    99c88f11d45e test-username@host.example.com default@ 2001-02-03 04:05:17.000 +07:00 - 2001-02-03 04:05:17.000 +07:00
     reconcile divergent operations
     args: jj log
     [EOF]
@@ -2674,7 +2674,7 @@ fn test_op_show() {
 
     // Test fetching from git remote.
     modify_git_repo(git_repo);
-    let output = work_dir.run_jj(["git", "fetch"]);
+    let output = work_dir.run_jj(["fetch"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Fetching from Git remotes: origin
@@ -2687,9 +2687,9 @@ fn test_op_show() {
     ");
     let output = work_dir.run_jj(["op", "show"]);
     insta::assert_snapshot!(output, @"
-    480deec1cf85 test-username@host.example.com default@ 2001-02-03 04:05:19.000 +07:00 - 2001-02-03 04:05:19.000 +07:00
+    beba5acc8d43 test-username@host.example.com default@ 2001-02-03 04:05:19.000 +07:00 - 2001-02-03 04:05:19.000 +07:00
     fetch from git remote(s) origin
-    args: jj git fetch
+    args: jj fetch
 
     Changed commits:
     ○  + kulxwnxm e1a239a5 bookmark-2@origin | Commit 5
@@ -2733,7 +2733,7 @@ fn test_op_show() {
     ");
     let output = work_dir.run_jj(["op", "show"]);
     insta::assert_snapshot!(output, @"
-    b68b09017f43 test-username@host.example.com default@ 2001-02-03 04:05:21.000 +07:00 - 2001-02-03 04:05:21.000 +07:00
+    fa85fdd9202d test-username@host.example.com default@ 2001-02-03 04:05:21.000 +07:00 - 2001-02-03 04:05:21.000 +07:00
     create bookmark bookmark-2 pointing to commit e1a239a57eb15cefc5910198befbbbe2b43c47af
     args: jj bookmark create bookmark-2 -r bookmark-2@origin
 
@@ -2753,7 +2753,7 @@ fn test_op_show() {
     ");
     let output = work_dir.run_jj(["op", "show"]);
     insta::assert_snapshot!(output, @"
-    21534e885f78 test-username@host.example.com default@ 2001-02-03 04:05:23.000 +07:00 - 2001-02-03 04:05:23.000 +07:00
+    18ad44c566d3 test-username@host.example.com default@ 2001-02-03 04:05:23.000 +07:00 - 2001-02-03 04:05:23.000 +07:00
     track remote bookmark bookmark-2@origin
     args: jj bookmark track bookmark-2
 
@@ -2774,7 +2774,7 @@ fn test_op_show() {
     ");
     let output = work_dir.run_jj(["op", "show"]);
     insta::assert_snapshot!(output, @"
-    21534e885f78 test-username@host.example.com default@ 2001-02-03 04:05:23.000 +07:00 - 2001-02-03 04:05:23.000 +07:00
+    18ad44c566d3 test-username@host.example.com default@ 2001-02-03 04:05:23.000 +07:00 - 2001-02-03 04:05:23.000 +07:00
     track remote bookmark bookmark-2@origin
     args: jj bookmark track bookmark-2
 
@@ -2796,7 +2796,7 @@ fn test_op_show() {
     ");
     let output = work_dir.run_jj(["op", "show"]);
     insta::assert_snapshot!(output, @"
-    5ef3c9342893 test-username@host.example.com default@ 2001-02-03 04:05:27.000 +07:00 - 2001-02-03 04:05:27.000 +07:00
+    42075a6dbd53 test-username@host.example.com default@ 2001-02-03 04:05:27.000 +07:00 - 2001-02-03 04:05:27.000 +07:00
     new empty commit
     args: jj new bookmark-1@origin -m 'new commit'
 
@@ -2820,7 +2820,7 @@ fn test_op_show() {
     ");
     let output = work_dir.run_jj(["op", "show"]);
     insta::assert_snapshot!(output, @"
-    c3153e60858f test-username@host.example.com default@ 2001-02-03 04:05:29.000 +07:00 - 2001-02-03 04:05:29.000 +07:00
+    6a5547fad10f test-username@host.example.com default@ 2001-02-03 04:05:29.000 +07:00 - 2001-02-03 04:05:29.000 +07:00
     point bookmark bookmark-1 to commit 8f340dd76dc637e4deac17f30056eef7d8eaf682
     args: jj bookmark set bookmark-1 -r @
 
@@ -2841,7 +2841,7 @@ fn test_op_show() {
     ");
     let output = work_dir.run_jj(["op", "show"]);
     insta::assert_snapshot!(output, @"
-    5054d60887a3 test-username@host.example.com default@ 2001-02-03 04:05:31.000 +07:00 - 2001-02-03 04:05:31.000 +07:00
+    39e604f08d64 test-username@host.example.com default@ 2001-02-03 04:05:31.000 +07:00 - 2001-02-03 04:05:31.000 +07:00
     delete bookmark bookmark-2
     args: jj bookmark delete bookmark-2
 
@@ -2853,7 +2853,7 @@ fn test_op_show() {
     ");
 
     // Test pushing to Git remote.
-    let output = work_dir.run_jj(["git", "push", "--tracked", "--deleted"]);
+    let output = work_dir.run_jj(["push", "--tracked", "--deleted"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Changes to push to origin:
@@ -2863,9 +2863,9 @@ fn test_op_show() {
     ");
     let output = work_dir.run_jj(["op", "show"]);
     insta::assert_snapshot!(output, @"
-    059effbffbf5 test-username@host.example.com default@ 2001-02-03 04:05:33.000 +07:00 - 2001-02-03 04:05:33.000 +07:00
+    99018bebfbf0 test-username@host.example.com default@ 2001-02-03 04:05:33.000 +07:00 - 2001-02-03 04:05:33.000 +07:00
     push all tracked bookmarks/tags to git remote origin
-    args: jj git push --tracked --deleted
+    args: jj push --tracked --deleted
 
     Changed remote bookmarks:
     bookmark-1@origin:
@@ -2878,9 +2878,9 @@ fn test_op_show() {
     ");
 
     // Showing a given operation, without graph
-    let output = work_dir.run_jj(["op", "show", "--no-graph", "5ef3c9342893"]);
+    let output = work_dir.run_jj(["op", "show", "--no-graph", "42075a6dbd53"]);
     insta::assert_snapshot!(output, @"
-    5ef3c9342893 test-username@host.example.com default@ 2001-02-03 04:05:27.000 +07:00 - 2001-02-03 04:05:27.000 +07:00
+    42075a6dbd53 test-username@host.example.com default@ 2001-02-03 04:05:27.000 +07:00 - 2001-02-03 04:05:27.000 +07:00
     new empty commit
     args: jj new bookmark-1@origin -m 'new commit'
 
@@ -2898,7 +2898,7 @@ fn test_op_show() {
 #[test]
 fn test_op_show_patch() {
     let test_env = TestEnvironment::default();
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
 
     // Update working copy with a single file and create new commit.
@@ -3106,7 +3106,7 @@ fn test_op_show_patch() {
 #[test]
 fn test_op_show_template() {
     let test_env = TestEnvironment::default();
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
 
     work_dir.write_file("file", "content\n");
@@ -3155,7 +3155,7 @@ fn test_op_show_template() {
 #[test]
 fn test_op_log_parents() {
     let test_env = TestEnvironment::default();
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
     work_dir
         .run_jj(["describe", "-m", "description 0"])
@@ -3187,7 +3187,7 @@ fn test_op_log_parents() {
 #[test]
 fn test_op_log_anonymize() {
     let test_env = TestEnvironment::default();
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
     work_dir
         .run_jj(["describe", "-m", "description 0"])
@@ -3208,7 +3208,7 @@ fn test_op_log_anonymize() {
 #[test]
 fn test_op_immutable_revisions() {
     let test_env = TestEnvironment::default();
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
     test_env.add_config(r#"revset-aliases."immutable_heads()" = "tags() | bookmarks()""#);
     test_env.add_config(r#"revsets.op-diff-changes-in = "mutable() | immutable_heads()""#);
@@ -3588,7 +3588,7 @@ fn test_op_immutable_revisions() {
 #[test]
 fn test_op_show_revset_expression_resolution() {
     let test_env = TestEnvironment::default();
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
     test_env.add_config(
         r#"
@@ -3890,7 +3890,7 @@ commit_summary = 'commit_id.short() ++ " " ++ description.first_line()'
 #[test]
 fn test_op_diff_invalid_revset() {
     let test_env = TestEnvironment::default();
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
 
     // Invalid flag value

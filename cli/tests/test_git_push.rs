@@ -31,7 +31,7 @@ fn git_repo_dir_for_jj_repo(work_dir: &TestWorkDir<'_>) -> std::path::PathBuf {
 }
 
 fn set_up(test_env: &TestEnvironment) {
-    test_env.run_jj_in(".", ["git", "init", "origin"]).success();
+    test_env.run_jj_in(".", ["init", "origin"]).success();
     let origin_dir = test_env.work_dir("origin");
     let origin_git_repo_path = git_repo_dir_for_jj_repo(&origin_dir);
 
@@ -47,13 +47,12 @@ fn set_up(test_env: &TestEnvironment) {
     origin_dir
         .run_jj(["bookmark", "create", "-r@", "bookmark2"])
         .success();
-    origin_dir.run_jj(["git", "export"]).success();
+    origin_dir.publish_git_refs();
 
     test_env
         .run_jj_in(
             ".",
             [
-                "git",
                 "clone",
                 "--config=remotes.origin.auto-track-bookmarks='*'",
                 origin_git_repo_path.to_str().unwrap(),
@@ -78,7 +77,7 @@ fn test_git_push_nothing() {
     ");
 
     // No bookmarks to push yet
-    let output = work_dir.run_jj(["git", "push", "--all"]);
+    let output = work_dir.run_jj(["push", "--all"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Nothing changed.
@@ -89,7 +88,7 @@ fn test_git_push_nothing() {
     work_dir
         .run_jj(["bookmark", "track", "bookmark1@origin"])
         .success();
-    let output = work_dir.run_jj(["git", "push", "--tracked"]);
+    let output = work_dir.run_jj(["push", "--tracked"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Nothing changed.
@@ -113,7 +112,6 @@ fn test_git_push_default_remote_selection() {
         .join("git");
     work_dir
         .run_jj([
-            "git",
             "remote",
             "add",
             "other",
@@ -122,7 +120,7 @@ fn test_git_push_default_remote_selection() {
         .success();
 
     // select remote based on git.push config
-    let output = work_dir.run_jj(["git", "push", "--config=git.push=other", "-b", "bookmark1"]);
+    let output = work_dir.run_jj(["push", "--config=git.push=other", "-b", "bookmark1"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Error: Refusing to create new remote bookmark bookmark1@other
@@ -132,10 +130,8 @@ fn test_git_push_default_remote_selection() {
     ");
 
     // remove origin, should select other (with hint)
-    work_dir
-        .run_jj(["git", "remote", "remove", "origin"])
-        .success();
-    let output = work_dir.run_jj(["git", "push", "-b", "bookmark1"]);
+    work_dir.run_jj(["remote", "remove", "origin"]).success();
+    let output = work_dir.run_jj(["push", "-b", "bookmark1"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Hint: Pushing to the only existing remote: other
@@ -176,7 +172,7 @@ fn test_git_push_current_bookmark() {
     [EOF]
     ");
     // First dry-run. `bookmark1` should not get pushed.
-    let output = work_dir.run_jj(["git", "push", "--dry-run"]);
+    let output = work_dir.run_jj(["push", "--dry-run"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Changes to push to origin:
@@ -185,14 +181,14 @@ fn test_git_push_current_bookmark() {
     Dry-run requested, not pushing.
     [EOF]
     ");
-    let output = work_dir.run_jj(["git", "push", "--no-integrate-operation"]);
+    let output = work_dir.run_jj(["push", "--no-integrate-operation"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Error: --no-integrate-operation is not respected; use --dry-run
     [EOF]
     [exit status: 2]
     ");
-    let output = work_dir.run_jj(["git", "push"]);
+    let output = work_dir.run_jj(["push"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Changes to push to origin:
@@ -222,7 +218,7 @@ fn test_git_push_current_bookmark() {
         .success();
     // This behavior is a strangeness of our definition of the default push revset.
     // We could consider changing it.
-    let output = work_dir.run_jj(["git", "push"]);
+    let output = work_dir.run_jj(["push"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Warning: No bookmarks/tags found in revsets.git-push: remote_bookmarks(remote=exact:remote)..@ (remote=origin)
@@ -230,7 +226,7 @@ fn test_git_push_current_bookmark() {
     [EOF]
     ");
     // We can move a bookmark backwards
-    let output = work_dir.run_jj(["git", "push", "-bbookmark2"]);
+    let output = work_dir.run_jj(["push", "-bbookmark2"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Changes to push to origin:
@@ -253,7 +249,7 @@ fn test_git_push_parent_bookmark() {
         .run_jj(["new", "-m", "non-empty description"])
         .success();
     work_dir.write_file("file", "file");
-    let output = work_dir.run_jj(["git", "push"]);
+    let output = work_dir.run_jj(["push"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Changes to push to origin:
@@ -265,14 +261,14 @@ fn test_git_push_parent_bookmark() {
 #[test]
 fn test_git_push_tag_in_default_target() {
     let test_env = TestEnvironment::default();
-    test_env.run_jj_in(".", ["git", "init", "origin"]).success();
+    test_env.run_jj_in(".", ["init", "origin"]).success();
     let origin_dir = test_env.work_dir("origin");
     origin_dir.run_jj(["commit", "-morigin"]).success();
     origin_dir.export_git_refs();
     origin_dir.run_jj(["tag", "set", "-r@-", "tag1"]).success();
     origin_dir.export_git_refs();
     test_env
-        .run_jj_in(".", ["git", "clone", "--tag=*", "origin", "local"])
+        .run_jj_in(".", ["clone", "--tag=*", "origin", "local"])
         .success();
     let work_dir = test_env.work_dir("local");
 
@@ -280,7 +276,7 @@ fn test_git_push_tag_in_default_target() {
     work_dir
         .run_jj(["tag", "set", "--allow-move", "-r@-", "tag1"])
         .success();
-    let output = work_dir.run_jj(["git", "push"]);
+    let output = work_dir.run_jj(["push"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Changes to push to origin:
@@ -292,9 +288,7 @@ fn test_git_push_tag_in_default_target() {
 #[test]
 fn test_git_push_configured_revset() {
     let test_env = TestEnvironment::default();
-    test_env
-        .run_jj_in(".", ["git", "init", "--colocate", "origin"])
-        .success();
+    test_env.run_jj_in(".", ["init", "origin"]).success();
     let origin_dir = test_env.work_dir("origin");
     origin_dir.run_jj(["new"]).success();
     origin_dir.run_jj(["new"]).success();
@@ -304,8 +298,17 @@ fn test_git_push_configured_revset() {
     origin_dir
         .run_jj(["bookmark", "set", "-r@--", "bookmark1"])
         .success();
+    origin_dir.export_git_refs();
+    let origin_git = git::open(origin_dir.git_dir());
+    let head = origin_git
+        .find_reference("refs/heads/bookmark2")
+        .unwrap()
+        .into_fully_peeled_id()
+        .unwrap()
+        .detach();
+    git::set_head_to_id(&origin_git, head);
     test_env
-        .run_jj_in(".", ["git", "clone", "origin", "local"])
+        .run_jj_in(".", ["clone", "origin/.jj/repo/store/git", "local"])
         .success();
     let work_dir = test_env.work_dir("local");
 
@@ -325,7 +328,7 @@ fn test_git_push_configured_revset() {
     ");
 
     // Sanity check for the current default: bookmark1 is excluded
-    let output = work_dir.run_jj(["git", "push", "--dry-run"]);
+    let output = work_dir.run_jj(["push", "--dry-run"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Warning: No bookmarks/tags found in revsets.git-push: remote_bookmarks(remote=exact:remote)..@ (remote=origin)
@@ -333,7 +336,6 @@ fn test_git_push_configured_revset() {
     [EOF]
     ");
     let output = work_dir.run_jj([
-        "git",
         "push",
         "--dry-run",
         "--config=revsets.git-push=remote_bookmarks(bookmark1, exact:remote)..@",
@@ -353,7 +355,7 @@ fn test_git_push_no_matching_bookmark() {
     set_up(&test_env);
     let work_dir = test_env.work_dir("local");
     work_dir.run_jj(["new"]).success();
-    let output = work_dir.run_jj(["git", "push"]);
+    let output = work_dir.run_jj(["push"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Warning: No bookmarks/tags found in revsets.git-push: remote_bookmarks(remote=exact:remote)..@ (remote=origin)
@@ -368,7 +370,7 @@ fn test_git_push_matching_bookmark_unchanged() {
     set_up(&test_env);
     let work_dir = test_env.work_dir("local");
     work_dir.run_jj(["new", "bookmark1"]).success();
-    let output = work_dir.run_jj(["git", "push"]);
+    let output = work_dir.run_jj(["push"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Warning: No bookmarks/tags found in revsets.git-push: remote_bookmarks(remote=exact:remote)..@ (remote=origin)
@@ -377,7 +379,7 @@ fn test_git_push_matching_bookmark_unchanged() {
     ");
 }
 
-/// Test that `jj git push` without arguments pushes a bookmark to the specified
+/// Test that `kk push` without arguments pushes a bookmark to the specified
 /// remote even if it's already up to date on another remote
 /// (`remote_bookmarks(remote=<remote>)..@` vs. `remote_bookmarks()..@`).
 #[test]
@@ -396,7 +398,6 @@ fn test_git_push_other_remote_has_bookmark() {
         .join("git");
     work_dir
         .run_jj([
-            "git",
             "remote",
             "add",
             "other",
@@ -406,7 +407,7 @@ fn test_git_push_other_remote_has_bookmark() {
     // Modify bookmark1 and push it to `origin`
     work_dir.run_jj(["edit", "bookmark1"]).success();
     work_dir.run_jj(["describe", "-m=modified"]).success();
-    let output = work_dir.run_jj(["git", "push"]);
+    let output = work_dir.run_jj(["push"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Changes to push to origin:
@@ -414,7 +415,7 @@ fn test_git_push_other_remote_has_bookmark() {
     [EOF]
     ");
     // Since it's already pushed to origin, nothing will happen if push again
-    let output = work_dir.run_jj(["git", "push"]);
+    let output = work_dir.run_jj(["push"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Warning: No bookmarks/tags found in revsets.git-push: remote_bookmarks(remote=exact:remote)..@ (remote=origin)
@@ -432,7 +433,7 @@ fn test_git_push_other_remote_has_bookmark() {
     work_dir
         .run_jj(["bookmark", "track", "bookmark1", "--remote=other"])
         .success();
-    let output = work_dir.run_jj(["git", "push", "--remote=other"]);
+    let output = work_dir.run_jj(["push", "--remote=other"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Changes to push to other:
@@ -456,7 +457,7 @@ fn test_git_push_forward_unexpectedly_moved() {
     origin_dir
         .run_jj(["bookmark", "set", "bookmark1", "-r@"])
         .success();
-    origin_dir.run_jj(["git", "export"]).success();
+    origin_dir.publish_git_refs();
 
     // Move bookmark1 forward to another commit locally
     work_dir.run_jj(["new", "bookmark1", "-m=local"]).success();
@@ -466,7 +467,7 @@ fn test_git_push_forward_unexpectedly_moved() {
         .success();
 
     // Pushing should fail
-    let output = work_dir.run_jj(["git", "push"]);
+    let output = work_dir.run_jj(["push"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Changes to push to origin:
@@ -480,7 +481,7 @@ fn test_git_push_forward_unexpectedly_moved() {
     ");
 
     // The ref name should be colorized
-    let output = work_dir.run_jj(["git", "push", "--color=always"]);
+    let output = work_dir.run_jj(["push", "--color=always"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Changes to push to origin:
@@ -511,12 +512,10 @@ fn test_git_push_sideways_unexpectedly_moved() {
         .success();
     insta::assert_snapshot!(get_bookmark_output(&origin_dir), @"
     bookmark1: vruxwmqv 7ce4029e remote
-      @git (behind by 1 commits): qpvuntsm 9b2e76de (empty) description 1
     bookmark2: zsuskuln 38a20473 (empty) description 2
-      @git: zsuskuln 38a20473 (empty) description 2
     [EOF]
     ");
-    origin_dir.run_jj(["git", "export"]).success();
+    origin_dir.publish_git_refs();
 
     // Move bookmark1 sideways to another commit locally
     work_dir.run_jj(["new", "root()", "-m=local"]).success();
@@ -532,7 +531,7 @@ fn test_git_push_sideways_unexpectedly_moved() {
     [EOF]
     ");
 
-    let output = work_dir.run_jj(["git", "push"]);
+    let output = work_dir.run_jj(["push"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Changes to push to origin:
@@ -546,7 +545,7 @@ fn test_git_push_sideways_unexpectedly_moved() {
     ");
 
     // The ref name should be colorized
-    let output = work_dir.run_jj(["git", "push", "--color=always"]);
+    let output = work_dir.run_jj(["push", "--color=always"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Changes to push to origin:
@@ -579,12 +578,10 @@ fn test_git_push_deletion_unexpectedly_moved() {
         .success();
     insta::assert_snapshot!(get_bookmark_output(&origin_dir), @"
     bookmark1: vruxwmqv 7ce4029e remote
-      @git (behind by 1 commits): qpvuntsm 9b2e76de (empty) description 1
     bookmark2: zsuskuln 38a20473 (empty) description 2
-      @git: zsuskuln 38a20473 (empty) description 2
     [EOF]
     ");
-    origin_dir.run_jj(["git", "export"]).success();
+    origin_dir.publish_git_refs();
 
     // Delete bookmark1 locally
     work_dir
@@ -598,7 +595,7 @@ fn test_git_push_deletion_unexpectedly_moved() {
     [EOF]
     ");
 
-    let output = work_dir.run_jj(["git", "push", "--bookmark", "bookmark1"]);
+    let output = work_dir.run_jj(["push", "--bookmark", "bookmark1"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Changes to push to origin:
@@ -624,13 +621,10 @@ fn test_git_push_unexpectedly_deleted() {
         .run_jj(["bookmark", "delete", "bookmark1"])
         .success();
     insta::assert_snapshot!(get_bookmark_output(&origin_dir), @"
-    bookmark1 (deleted)
-      @git: qpvuntsm 9b2e76de (empty) description 1
     bookmark2: zsuskuln 38a20473 (empty) description 2
-      @git: zsuskuln 38a20473 (empty) description 2
     [EOF]
     ");
-    origin_dir.run_jj(["git", "export"]).success();
+    origin_dir.publish_git_refs();
 
     // Move bookmark1 sideways to another commit locally
     work_dir.run_jj(["new", "root()", "-m=local"]).success();
@@ -647,7 +641,7 @@ fn test_git_push_unexpectedly_deleted() {
     ");
 
     // Pushing a moved bookmark fails if deleted on remote
-    let output = work_dir.run_jj(["git", "push"]);
+    let output = work_dir.run_jj(["push"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Changes to push to origin:
@@ -673,7 +667,7 @@ fn test_git_push_unexpectedly_deleted() {
 
     // git does not allow to push a deleted bookmark if we expect it to exist even
     // though it was already deleted
-    let output = work_dir.run_jj(["git", "push", "-bbookmark1"]);
+    let output = work_dir.run_jj(["push", "-bbookmark1"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Changes to push to origin:
@@ -715,7 +709,7 @@ fn test_git_push_creation_unexpectedly_already_exists() {
     [EOF]
     ");
 
-    let output = work_dir.run_jj(["git", "push"]);
+    let output = work_dir.run_jj(["push"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Changes to push to origin:
@@ -742,7 +736,7 @@ fn test_git_push_locally_created_and_rewritten() {
     work_dir
         .run_jj(["bookmark", "create", "-r@", "my"])
         .success();
-    let output = work_dir.run_jj(["git", "push"]);
+    let output = work_dir.run_jj(["push"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Warning: Refusing to create new remote bookmark my@origin
@@ -754,7 +748,7 @@ fn test_git_push_locally_created_and_rewritten() {
     work_dir
         .run_jj(["bookmark", "track", "my", "--remote=origin"])
         .success();
-    let output = work_dir.run_jj(["git", "push"]);
+    let output = work_dir.run_jj(["push"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Changes to push to origin:
@@ -774,7 +768,7 @@ fn test_git_push_locally_created_and_rewritten() {
       @origin (ahead by 1 commits, behind by 1 commits): vruxwmqv/1 e0cba5e4 (hidden) (empty) local 1
     [EOF]
     ");
-    let output = work_dir.run_jj(["git", "push"]);
+    let output = work_dir.run_jj(["push"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Changes to push to origin:
@@ -795,8 +789,8 @@ fn test_git_push_multiple() {
     origin_dir
         .run_jj(["tag", "set", "tag1", "-rbookmark1"])
         .success();
-    origin_dir.run_jj(["git", "export"]).success();
-    work_dir.run_jj(["git", "fetch", "--tag=*"]).success();
+    origin_dir.publish_git_refs();
+    work_dir.run_jj(["fetch", "--tag=*"]).success();
     // Update bookmarks and tags
     work_dir
         .run_jj(["bookmark", "delete", "bookmark1"])
@@ -819,7 +813,7 @@ fn test_git_push_multiple() {
     origin_dir
         .run_jj(["bookmark", "set", "bookmark3", "-rbookmark1"])
         .success();
-    origin_dir.run_jj(["git", "export"]).success();
+    origin_dir.publish_git_refs();
     // Check the setup
     insta::assert_snapshot!(get_bookmark_output(&work_dir), @"
     bookmark1 (deleted)
@@ -840,7 +834,7 @@ fn test_git_push_multiple() {
     ");
 
     // First dry-run
-    let output = work_dir.run_jj(["git", "push", "--all", "--deleted", "--dry-run"]);
+    let output = work_dir.run_jj(["push", "--all", "--deleted", "--dry-run"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Changes to push to origin:
@@ -855,7 +849,6 @@ fn test_git_push_multiple() {
     ");
     // Dry run requesting two specific bookmarks and one tag
     let output = work_dir.run_jj([
-        "git",
         "push",
         "--bookmark=bookmark1|my-bookmark",
         "--tag=tag2",
@@ -872,7 +865,6 @@ fn test_git_push_multiple() {
     ");
     // Dry run requesting two specific bookmarks twice
     let output = work_dir.run_jj([
-        "git",
         "push",
         "-b=bookmark1",
         "-b=my-bookmark",
@@ -889,7 +881,7 @@ fn test_git_push_multiple() {
     [EOF]
     ");
     // Dry run with glob pattern
-    let output = work_dir.run_jj(["git", "push", "-b='bookmark?'", "--dry-run"]);
+    let output = work_dir.run_jj(["push", "-b='bookmark?'", "--dry-run"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Changes to push to origin:
@@ -901,7 +893,7 @@ fn test_git_push_multiple() {
     ");
 
     // Unmatched bookmark/tag name
-    let output = work_dir.run_jj(["git", "push", "--bookmark=foo", "--tag=bar"]);
+    let output = work_dir.run_jj(["push", "--bookmark=foo", "--tag=bar"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Warning: No matching bookmarks for names: foo
@@ -909,7 +901,7 @@ fn test_git_push_multiple() {
     Nothing changed.
     [EOF]
     ");
-    let output = work_dir.run_jj(["git", "push", "-b=foo", "-b='?bookmark'"]);
+    let output = work_dir.run_jj(["push", "-b=foo", "-b='?bookmark'"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Warning: No matching bookmarks for names: foo
@@ -918,7 +910,7 @@ fn test_git_push_multiple() {
     ");
 
     // --deleted is required to push deleted bookmarks even with --all
-    let output = work_dir.run_jj(["git", "push", "--all", "--dry-run"]);
+    let output = work_dir.run_jj(["push", "--all", "--dry-run"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Warning: Refusing to push deleted bookmark bookmark1
@@ -932,7 +924,7 @@ fn test_git_push_multiple() {
     Dry-run requested, not pushing.
     [EOF]
     ");
-    let output = work_dir.run_jj(["git", "push", "--all", "--deleted", "--dry-run"]);
+    let output = work_dir.run_jj(["push", "--all", "--deleted", "--dry-run"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Changes to push to origin:
@@ -946,7 +938,9 @@ fn test_git_push_multiple() {
     [EOF]
     ");
 
-    let output = work_dir.run_jj(["git", "push", "--all", "--deleted"]);
+    // All pushed bookmarks/tags should be committed to the operation.
+    // Therefore, importing the fixture refs should be a no-op.
+    let output = work_dir.run_jj(["push", "--all", "--deleted"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Changes to push to origin:
@@ -963,16 +957,12 @@ fn test_git_push_multiple() {
     [EOF]
     [exit status: 1]
     ");
-    // All pushed bookmarks/tags can be exported. Therefore, the subsequent
-    // "git import" should be noop.
-    let output = work_dir.run_jj(["git", "export"]);
-    insta::assert_snapshot!(output, @"");
-    let output = work_dir.run_jj(["git", "import"]);
-    insta::assert_snapshot!(output, @"
-    ------- stderr -------
-    Nothing changed.
-    [EOF]
-    ");
+    assert!(
+        work_dir
+            .import_git_refs()
+            .changed_remote_bookmarks
+            .is_empty()
+    );
     insta::assert_snapshot!(get_bookmark_output(&work_dir), @"
     bookmark2: yqosqzyt 0cb91ecd (empty) foo
       @git: yqosqzyt 0cb91ecd (empty) foo
@@ -1007,7 +997,7 @@ fn test_git_push_multiple() {
     ");
 
     // Specified branch is up to date
-    let output = work_dir.run_jj(["git", "push", "--branch", "bookmark2"]);
+    let output = work_dir.run_jj(["push", "--branch", "bookmark2"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Bookmark bookmark2@origin already matches bookmark2
@@ -1026,7 +1016,7 @@ fn test_git_push_changes() {
     work_dir.run_jj(["new", "-m", "bar"]).success();
     work_dir.write_file("file", "modified");
 
-    let output = work_dir.run_jj(["git", "push", "--change", "@"]);
+    let output = work_dir.run_jj(["push", "--change", "@"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Creating bookmark push-yostqsxwqrlt for revision yostqsxwqrlt
@@ -1036,7 +1026,7 @@ fn test_git_push_changes() {
     ");
 
     // specified bookmark is up to date
-    let output = work_dir.run_jj(["git", "push", "--change", "@"]);
+    let output = work_dir.run_jj(["push", "--change", "@"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Bookmark push-yostqsxwqrlt@origin already matches push-yostqsxwqrlt
@@ -1046,7 +1036,7 @@ fn test_git_push_changes() {
 
     // test pushing two changes at once
     work_dir.write_file("file", "modified2");
-    let output = work_dir.run_jj(["git", "push", "-c=(@|@-)"]);
+    let output = work_dir.run_jj(["push", "-c=(@|@-)"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Creating bookmark push-yqosqzytrlsw for revision yqosqzytrlsw
@@ -1058,7 +1048,7 @@ fn test_git_push_changes() {
 
     // specifying the same change twice doesn't break things
     work_dir.write_file("file", "modified3");
-    let output = work_dir.run_jj(["git", "push", "-c=(@|@)"]);
+    let output = work_dir.run_jj(["push", "-c=(@|@)"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Changes to push to origin:
@@ -1068,7 +1058,7 @@ fn test_git_push_changes() {
 
     // specifying the same bookmark with --change/--bookmark doesn't break things
     work_dir.write_file("file", "modified4");
-    let output = work_dir.run_jj(["git", "push", "-c=@", "-b=push-yostqsxwqrlt"]);
+    let output = work_dir.run_jj(["push", "-c=@", "-b=push-yostqsxwqrlt"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Changes to push to origin:
@@ -1095,11 +1085,11 @@ fn test_git_push_changes() {
     Parent commit (@-): yqosqzyt 0f8164cd push-yostqsxwqrlt* push-yqosqzytrlsw | foo
     [EOF]
     ");
-    let output = work_dir.run_jj(["git", "push", "-c=@", "-b=push-yostqsxwqrlt"]);
+    let output = work_dir.run_jj(["push", "-c=@", "-b=push-yostqsxwqrlt"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Error: Bookmark already exists: push-yostqsxwqrlt
-    Hint: Use 'jj bookmark move' to move it, and 'jj git push -b push-yostqsxwqrlt' to push it
+    Hint: Use 'jj bookmark move' to move it, and 'kk push -b push-yostqsxwqrlt' to push it
     [EOF]
     [exit status: 1]
     ");
@@ -1114,7 +1104,6 @@ fn test_git_push_changes() {
 
     // Test changing `git_push_bookmark` template. It causes us to push again.
     let output = work_dir.run_jj([
-        "git",
         "push",
         &format!(
             "--config=templates.git_push_bookmark={}",
@@ -1132,7 +1121,6 @@ fn test_git_push_changes() {
 
     // Generating duplicate bookmarks should not be allowed
     let output = work_dir.run_jj([
-        "git",
         "push",
         "--config=templates.git_push_bookmark=\"'dupe-bookmark'\"",
         "--change=(@|root()+)",
@@ -1141,14 +1129,13 @@ fn test_git_push_changes() {
     ------- stderr -------
     Creating bookmark dupe-bookmark for revision yostqsxwqrlt
     Error: Bookmark already exists: dupe-bookmark
-    Hint: Use 'jj bookmark move' to move it, and 'jj git push -b dupe-bookmark' to push it
+    Hint: Use 'jj bookmark move' to move it, and 'kk push -b dupe-bookmark' to push it
     [EOF]
     [exit status: 1]
     ");
 
     // Bad `git_push_bookmark` templates
     let output = work_dir.run_jj([
-        "git",
         "push",
         r#"--config=templates.git_push_bookmark='""'"#,
         "--change=@",
@@ -1163,7 +1150,6 @@ fn test_git_push_changes() {
     // Generate a bookmark name with non-utf8 content
     work_dir.write_file("file", vec![b'\xff']);
     let output = work_dir.run_jj([
-        "git",
         "push",
         "--config=templates.git_push_bookmark=self.diff().git()",
         "--change=@",
@@ -1188,7 +1174,7 @@ fn test_git_push_changes_with_name() {
     work_dir.write_file("file", "modified");
 
     // Normal behavior.
-    let output = work_dir.run_jj(["git", "push", "--named", "b1=@"]);
+    let output = work_dir.run_jj(["push", "--named", "b1=@"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Changes to push to origin:
@@ -1197,7 +1183,7 @@ fn test_git_push_changes_with_name() {
     ");
     // Spaces before the = sign are treated like part of the bookmark name and such
     // bookmarks cannot be pushed.
-    let output = work_dir.run_jj(["git", "push", "--named", "b1 = @"]);
+    let output = work_dir.run_jj(["push", "--named", "b1 = @"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Error: Could not parse 'b1 ' as a bookmark name
@@ -1214,7 +1200,7 @@ fn test_git_push_changes_with_name() {
     [exit status: 2]
     ");
     // test pushing a change with an empty name
-    let output = work_dir.run_jj(["git", "push", "--named", "=@"]);
+    let output = work_dir.run_jj(["push", "--named", "=@"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Error: Argument '=@' must have the form NAME=REVISION, with both NAME and REVISION non-empty
@@ -1223,7 +1209,7 @@ fn test_git_push_changes_with_name() {
     [exit status: 2]
     ");
     // Unparsable name
-    let output = work_dir.run_jj(["git", "push", "--named", ":!:=@"]);
+    let output = work_dir.run_jj(["push", "--named", ":!:=@"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Error: Could not parse ':!:' as a bookmark name
@@ -1240,7 +1226,7 @@ fn test_git_push_changes_with_name() {
     [exit status: 2]
     ");
     // test pushing a change with an empty revision
-    let output = work_dir.run_jj(["git", "push", "--named", "b2="]);
+    let output = work_dir.run_jj(["push", "--named", "b2="]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Error: Argument 'b2=' must have the form NAME=REVISION, with both NAME and REVISION non-empty
@@ -1249,7 +1235,7 @@ fn test_git_push_changes_with_name() {
     [exit status: 2]
     ");
     // test pushing a change with no equals sign
-    let output = work_dir.run_jj(["git", "push", "--named", "b2"]);
+    let output = work_dir.run_jj(["push", "--named", "b2"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Error: Argument 'b2' must include '=' and have the form NAME=REVISION
@@ -1259,17 +1245,17 @@ fn test_git_push_changes_with_name() {
     ");
 
     // test pushing the same change with the same name again
-    let output = work_dir.run_jj(["git", "push", "--named", "b1=@"]);
+    let output = work_dir.run_jj(["push", "--named", "b1=@"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Error: Bookmark already exists: b1
-    Hint: Use 'jj bookmark move' to move it, and 'jj git push -b b1' to push it
+    Hint: Use 'jj bookmark move' to move it, and 'kk push -b b1' to push it
     [EOF]
     [exit status: 1]
     ");
     // test pushing two changes at once
     work_dir.write_file("file", "modified2");
-    let output = work_dir.run_jj(["git", "push", "--named=b2=(@|@-)"]);
+    let output = work_dir.run_jj(["push", "--named=b2=(@|@-)"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Error: Revset `(@|@-)` resolved to more than one revision
@@ -1282,7 +1268,7 @@ fn test_git_push_changes_with_name() {
 
     // specifying the same bookmark with --named/--bookmark
     work_dir.write_file("file", "modified4");
-    let output = work_dir.run_jj(["git", "push", "--named=b2=@", "-b=b2"]);
+    let output = work_dir.run_jj(["push", "--named=b2=@", "-b=b2"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Changes to push to origin:
@@ -1301,13 +1287,12 @@ fn test_git_push_changes_with_name_deleted_tracked() {
     let work_dir = test_env.work_dir("local");
     // Create a second empty remote `another_remote`
     test_env
-        .run_jj_in(".", ["git", "init", "another_remote"])
+        .run_jj_in(".", ["init", "another_remote"])
         .success();
     let another_remote_git_repo_path =
         git_repo_dir_for_jj_repo(&test_env.work_dir("another_remote"));
     work_dir
         .run_jj([
-            "git",
             "remote",
             "add",
             "another_remote",
@@ -1319,7 +1304,7 @@ fn test_git_push_changes_with_name_deleted_tracked() {
     work_dir.run_jj(["new", "-m", "pushed"]).success();
     work_dir.write_file("file", "modified");
     // Normal push as part of the test setup
-    let output = work_dir.run_jj(["git", "push", "--named", "b1=@"]);
+    let output = work_dir.run_jj(["push", "--named", "b1=@"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Changes to push to origin:
@@ -1337,13 +1322,13 @@ fn test_git_push_changes_with_name_deleted_tracked() {
       @origin: kpqxywon 08f401c1 pushed
     [EOF]
     ------- stderr -------
-    Hint: Bookmarks marked as deleted can be *deleted permanently* on the remote by running `jj git push --deleted`. Use `jj bookmark forget` if you don't want that.
+    Hint: Bookmarks marked as deleted can be *deleted permanently* on the remote by running `kk push --deleted`. Use `jj bookmark forget` if you don't want that.
     [EOF]
     ");
 
     // Can't push `b1` with --named to the same or another remote if it's deleted
     // locally and still tracked on `origin`
-    let output = work_dir.run_jj(["git", "push", "--named", "b1=@", "--remote=another_remote"]);
+    let output = work_dir.run_jj(["push", "--named", "b1=@", "--remote=another_remote"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Error: Tracked remote bookmarks exist for deleted bookmark: b1
@@ -1351,7 +1336,7 @@ fn test_git_push_changes_with_name_deleted_tracked() {
     [EOF]
     [exit status: 1]
     ");
-    let output = work_dir.run_jj(["git", "push", "--named", "b1=@", "--remote=origin"]);
+    let output = work_dir.run_jj(["push", "--named", "b1=@", "--remote=origin"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Error: Tracked remote bookmarks exist for deleted bookmark: b1
@@ -1372,7 +1357,7 @@ fn test_git_push_changes_with_name_deleted_tracked() {
     b1@origin: kpqxywon 08f401c1 pushed
     [EOF]
     ");
-    let output = work_dir.run_jj(["git", "push", "--named", "b1=@", "--remote=another_remote"]);
+    let output = work_dir.run_jj(["push", "--named", "b1=@", "--remote=another_remote"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Changes to push to another_remote:
@@ -1407,9 +1392,7 @@ fn test_git_push_changes_with_name_untracked_or_forgotten() {
     work_dir.write_file("file", "modified");
 
     // Push a branch to a remote, but forget the local branch
-    work_dir
-        .run_jj(["git", "push", "--named", "b1=@"])
-        .success();
+    work_dir.run_jj(["push", "--named", "b1=@"]).success();
     work_dir.run_jj(["bookmark", "untrack", "b1"]).success();
     work_dir.run_jj(["bookmark", "delete", "b1"]).success();
 
@@ -1435,7 +1418,7 @@ fn test_git_push_changes_with_name_untracked_or_forgotten() {
     [EOF]
     ");
 
-    let output = work_dir.run_jj(["git", "push", "--named", "b1=@"]);
+    let output = work_dir.run_jj(["push", "--named", "b1=@"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Error: Non-tracking remote bookmark b1@origin exists
@@ -1444,7 +1427,7 @@ fn test_git_push_changes_with_name_untracked_or_forgotten() {
     [exit status: 1]
     ");
 
-    let output = work_dir.run_jj(["git", "push", "--named", "b1=@+"]);
+    let output = work_dir.run_jj(["push", "--named", "b1=@+"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Error: Non-tracking remote bookmark b1@origin exists
@@ -1469,7 +1452,7 @@ fn test_git_push_changes_with_name_untracked_or_forgotten() {
 
     // Make sure push still errors if we try to push a bookmark with the same name
     // to a different location.
-    let output = work_dir.run_jj(["git", "push", "--named", "b1=@-"]);
+    let output = work_dir.run_jj(["push", "--named", "b1=@-"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Changes to push to origin:
@@ -1489,7 +1472,7 @@ fn test_git_push_changes_with_name_untracked_or_forgotten() {
     Warning: No matching bookmarks for names: b1
     [EOF]
     ");
-    let output = work_dir.run_jj(["git", "push", "--named", "b1=@+"]);
+    let output = work_dir.run_jj(["push", "--named", "b1=@+"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Changes to push to origin:
@@ -1504,7 +1487,7 @@ fn test_git_push_changes_with_name_untracked_or_forgotten() {
     // In this case, pushing the bookmark to the same location where it already is
     // succeeds. TODO: This seems pretty safe, but perhaps it should still show
     // an error or some sort of warning?
-    let output = work_dir.run_jj(["git", "push", "--named", "b1=@"]);
+    let output = work_dir.run_jj(["push", "--named", "b1=@"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Changes to push to origin:
@@ -1525,8 +1508,8 @@ fn test_git_push_revisions() {
     origin_dir
         .run_jj(["tag", "set", "tag-1", "tag-2", "tag-3", "-rbookmark1"])
         .success();
-    origin_dir.run_jj(["git", "export"]).success();
-    work_dir.run_jj(["git", "fetch", "--tag=*"]).success();
+    origin_dir.publish_git_refs();
+    work_dir.run_jj(["fetch", "--tag=*"]).success();
     // Update bookmarks and tags
     work_dir.run_jj(["describe", "-m", "foo"]).success();
     work_dir.write_file("file", "contents");
@@ -1570,14 +1553,14 @@ fn test_git_push_revisions() {
     ");
 
     // Bookmark/tag at revision is up to date
-    let output = work_dir.run_jj(["git", "push", "--revisions", "bookmark1"]);
+    let output = work_dir.run_jj(["push", "--revisions", "bookmark1"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Nothing changed.
     [EOF]
     ");
     // Push an empty set
-    let output = work_dir.run_jj(["git", "push", "-r=none()"]);
+    let output = work_dir.run_jj(["push", "-r=none()"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Warning: No bookmarks/tags point to the specified revisions: none()
@@ -1585,7 +1568,7 @@ fn test_git_push_revisions() {
     [EOF]
     ");
     // Push a revision with no bookmarks/tags
-    let output = work_dir.run_jj(["git", "push", "-r=@--"]);
+    let output = work_dir.run_jj(["push", "-r=@--"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Warning: No bookmarks/tags point to the specified revisions: @--
@@ -1593,7 +1576,7 @@ fn test_git_push_revisions() {
     [EOF]
     ");
     // Push a revision with a single bookmark
-    let output = work_dir.run_jj(["git", "push", "-r=@-", "--dry-run"]);
+    let output = work_dir.run_jj(["push", "-r=@-", "--dry-run"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Changes to push to origin:
@@ -1602,7 +1585,7 @@ fn test_git_push_revisions() {
     [EOF]
     ");
     // Push a revision with a single tag
-    let output = work_dir.run_jj(["git", "push", "-r=subject(new3)", "--dry-run"]);
+    let output = work_dir.run_jj(["push", "-r=subject(new3)", "--dry-run"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Changes to push to origin:
@@ -1611,7 +1594,7 @@ fn test_git_push_revisions() {
     [EOF]
     ");
     // Push multiple revisions of which some have bookmarks
-    let output = work_dir.run_jj(["git", "push", "-r=@--", "-r=@-", "--dry-run"]);
+    let output = work_dir.run_jj(["push", "-r=@--", "-r=@-", "--dry-run"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Warning: No bookmarks/tags point to the specified revisions: @--
@@ -1621,7 +1604,7 @@ fn test_git_push_revisions() {
     [EOF]
     ");
     // Push a revision with a multiple bookmarks and tags
-    let output = work_dir.run_jj(["git", "push", "-r=@", "--dry-run"]);
+    let output = work_dir.run_jj(["push", "-r=@", "--dry-run"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Changes to push to origin:
@@ -1632,7 +1615,7 @@ fn test_git_push_revisions() {
     [EOF]
     ");
     // Repeating a commit doesn't result in repeated messages about the bookmark
-    let output = work_dir.run_jj(["git", "push", "-r=@-", "-r=@-", "--dry-run"]);
+    let output = work_dir.run_jj(["push", "-r=@-", "-r=@-", "--dry-run"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Changes to push to origin:
@@ -1641,7 +1624,7 @@ fn test_git_push_revisions() {
     [EOF]
     ");
     // Repetition via name and commit doesn't result in repeated messages either
-    let output = work_dir.run_jj(["git", "push", "-r=@-", "-b", "bookmark-1", "--dry-run"]);
+    let output = work_dir.run_jj(["push", "-r=@-", "-b", "bookmark-1", "--dry-run"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Changes to push to origin:
@@ -1676,7 +1659,6 @@ fn test_git_push_mixed() {
 
     // New bookmark shouldn't be pushed by -r=..
     let output = work_dir.run_jj([
-        "git",
         "push",
         "--change=@--",
         "--bookmark=bookmark-1",
@@ -1701,7 +1683,7 @@ fn test_git_push_mixed() {
 #[test]
 fn test_git_push_bookmarks_and_tags_of_same_name() {
     let test_env = TestEnvironment::default();
-    test_env.run_jj_in(".", ["git", "init", "origin"]).success();
+    test_env.run_jj_in(".", ["init", "origin"]).success();
     let origin_dir = test_env.work_dir("origin");
     origin_dir.run_jj(["describe", "-morigin"]).success();
     origin_dir.export_git_refs();
@@ -1716,7 +1698,7 @@ fn test_git_push_bookmarks_and_tags_of_same_name() {
         .success();
     origin_dir.export_git_refs();
     test_env
-        .run_jj_in(".", ["git", "clone", "origin/.jj/repo/store/git", "local"])
+        .run_jj_in(".", ["clone", "origin/.jj/repo/store/git", "local"])
         .success();
     let work_dir = test_env.work_dir("local");
     work_dir.run_jj(["bookmark", "track", "*"]).success();
@@ -1746,7 +1728,7 @@ fn test_git_push_bookmarks_and_tags_of_same_name() {
     ");
 
     // Both bookmark and tag of the same name can be selected
-    let output = work_dir.run_jj(["git", "push", "--dry-run", "--bookmark=foo", "--tag=foo"]);
+    let output = work_dir.run_jj(["push", "--dry-run", "--bookmark=foo", "--tag=foo"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Changes to push to origin:
@@ -1755,7 +1737,7 @@ fn test_git_push_bookmarks_and_tags_of_same_name() {
     Dry-run requested, not pushing.
     [EOF]
     ");
-    let output = work_dir.run_jj(["git", "push", "--dry-run", "-r@-"]);
+    let output = work_dir.run_jj(["push", "--dry-run", "-r@-"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Changes to push to origin:
@@ -1768,7 +1750,7 @@ fn test_git_push_bookmarks_and_tags_of_same_name() {
     ");
 
     // Bookmark and tag can be selected individually
-    let output = work_dir.run_jj(["git", "push", "--dry-run", "--bookmark=foo", "--tag=bar"]);
+    let output = work_dir.run_jj(["push", "--dry-run", "--bookmark=foo", "--tag=bar"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Changes to push to origin:
@@ -1784,12 +1766,9 @@ fn test_git_push_allow_new_heuristics() {
     let test_env = TestEnvironment::default();
     set_up(&test_env);
     let work_dir = test_env.work_dir("local");
-    test_env
-        .run_jj_in(".", ["git", "init", "upstream"])
-        .success();
+    test_env.run_jj_in(".", ["init", "upstream"]).success();
     work_dir
         .run_jj([
-            "git",
             "remote",
             "add",
             "upstream",
@@ -1807,7 +1786,7 @@ fn test_git_push_allow_new_heuristics() {
     let start_op = work_dir.current_operation_id();
 
     // Pushing untracked refs with --bookmark/--tag automatically tracks it.
-    let output = work_dir.run_jj(["git", "push", "--bookmark=untracked", "--tag=untracked"]);
+    let output = work_dir.run_jj(["push", "--bookmark=untracked", "--tag=untracked"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Changes to push to origin:
@@ -1819,7 +1798,6 @@ fn test_git_push_allow_new_heuristics() {
     work_dir.run_jj(["op", "restore", &start_op]).success();
     work_dir
         .run_jj([
-            "git",
             "push",
             "--bookmark=untracked",
             "--tag=untracked",
@@ -1829,7 +1807,7 @@ fn test_git_push_allow_new_heuristics() {
 
     // ...unless the ref is already tracked with a different remote, in
     // which case the user may have simply forgotten to specify --remote.
-    let output = work_dir.run_jj(["git", "push", "--bookmark=untracked"]);
+    let output = work_dir.run_jj(["push", "--bookmark=untracked"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Error: Refusing to create new remote bookmark untracked@origin
@@ -1837,7 +1815,7 @@ fn test_git_push_allow_new_heuristics() {
     [EOF]
     [exit status: 1]
     ");
-    let output = work_dir.run_jj(["git", "push", "--tag=untracked"]);
+    let output = work_dir.run_jj(["push", "--tag=untracked"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Error: Refusing to create new remote tag untracked@origin
@@ -1854,9 +1832,9 @@ fn test_git_push_unsnapshotted_change() {
     let work_dir = test_env.work_dir("local");
     work_dir.run_jj(["describe", "-m", "foo"]).success();
     work_dir.write_file("file", "contents");
-    work_dir.run_jj(["git", "push", "--change", "@"]).success();
+    work_dir.run_jj(["push", "--change", "@"]).success();
     work_dir.write_file("file", "modified");
-    work_dir.run_jj(["git", "push", "--change", "@"]).success();
+    work_dir.run_jj(["push", "--change", "@"]).success();
 }
 
 #[test]
@@ -1876,7 +1854,7 @@ fn test_git_push_conflict() {
         .run_jj(["bookmark", "create", "-r@", "my-bookmark"])
         .success();
     work_dir.run_jj(["describe", "-m", "third"]).success();
-    let output = work_dir.run_jj(["git", "push", "--all"]);
+    let output = work_dir.run_jj(["push", "--all"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Warning: Won't push bookmark my-bookmark: commit b96eaa9bb3d8 has conflicts
@@ -1885,10 +1863,11 @@ fn test_git_push_conflict() {
     [EOF]
     ");
     work_dir
-        .run_jj(["git", "push", "--all", "--allow-conflicts"])
+        .run_jj(["push", "--all", "--allow-conflicts"])
         .success();
     let origin_dir = test_env.work_dir("origin");
-    origin_dir.run_jj(["git", "import"]).success();
+    origin_dir.seed_git_fixture_refs();
+    origin_dir.import_git_refs();
     let output = origin_dir.run_jj(["log", "-r=my-bookmark"]);
     insta::assert_snapshot!(output, @"
     ×  yostqsxw test.user@example.com 2001-02-03 08:05:18 my-bookmark b96eaa9b (conflict)
@@ -1908,7 +1887,7 @@ fn test_git_push_no_description() {
         .run_jj(["bookmark", "create", "-r@", "my-bookmark"])
         .success();
     work_dir.run_jj(["describe", "-m="]).success();
-    let output = work_dir.run_jj(["git", "push", "--bookmark", "my-bookmark"]);
+    let output = work_dir.run_jj(["push", "--bookmark", "my-bookmark"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Error: Won't push commit 8d23abddc924 since it has no description
@@ -1918,7 +1897,6 @@ fn test_git_push_no_description() {
     ");
     work_dir
         .run_jj([
-            "git",
             "push",
             "--bookmark",
             "my-bookmark",
@@ -1973,7 +1951,7 @@ fn test_git_push_no_description_in_immutable() {
         .run_jj(["bookmark", "create", "-r@", "my-bookmark"])
         .success();
 
-    let output = work_dir.run_jj(["git", "push", "--bookmark=my-bookmark", "--dry-run"]);
+    let output = work_dir.run_jj(["push", "--bookmark=my-bookmark", "--dry-run"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Error: Won't push commit 8d23abddc924 since it has no description
@@ -1983,7 +1961,7 @@ fn test_git_push_no_description_in_immutable() {
     ");
 
     test_env.add_config(r#"revset-aliases."immutable_heads()" = "imm""#);
-    let output = work_dir.run_jj(["git", "push", "--bookmark=my-bookmark", "--dry-run"]);
+    let output = work_dir.run_jj(["push", "--bookmark=my-bookmark", "--dry-run"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Changes to push to origin:
@@ -2006,7 +1984,7 @@ fn test_git_push_missing_author() {
     };
     run_without_var("JJ_USER", &["new", "root()", "-m=initial"]);
     run_without_var("JJ_USER", &["bookmark", "create", "-r@", "missing-name"]);
-    let output = work_dir.run_jj(["git", "push", "--bookmark", "missing-name"]);
+    let output = work_dir.run_jj(["push", "--bookmark", "missing-name"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Error: Won't push commit 613adaba9d49 since it has no author and/or committer set
@@ -2016,7 +1994,7 @@ fn test_git_push_missing_author() {
     ");
     run_without_var("JJ_EMAIL", &["new", "root()", "-m=initial"]);
     run_without_var("JJ_EMAIL", &["bookmark", "create", "-r@", "missing-email"]);
-    let output = work_dir.run_jj(["git", "push", "--bookmark=missing-email"]);
+    let output = work_dir.run_jj(["push", "--bookmark=missing-email"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Error: Won't push commit bb4ea60fc9ba since it has no author and/or committer set
@@ -2048,7 +2026,7 @@ fn test_git_push_missing_author_in_immutable() {
         .run_jj(["bookmark", "create", "-r@", "my-bookmark"])
         .success();
 
-    let output = work_dir.run_jj(["git", "push", "--bookmark=my-bookmark", "--dry-run"]);
+    let output = work_dir.run_jj(["push", "--bookmark=my-bookmark", "--dry-run"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Error: Won't push commit 5c3cc711907f since it has no author and/or committer set
@@ -2058,7 +2036,7 @@ fn test_git_push_missing_author_in_immutable() {
     ");
 
     test_env.add_config(r#"revset-aliases."immutable_heads()" = "imm""#);
-    let output = work_dir.run_jj(["git", "push", "--bookmark=my-bookmark", "--dry-run"]);
+    let output = work_dir.run_jj(["push", "--bookmark=my-bookmark", "--dry-run"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Changes to push to origin:
@@ -2083,7 +2061,7 @@ fn test_git_push_missing_committer() {
         .run_jj(["bookmark", "create", "-r@", "missing-name"])
         .success();
     run_without_var("JJ_USER", &["describe", "-m=no committer name"]);
-    let output = work_dir.run_jj(["git", "push", "--bookmark=missing-name"]);
+    let output = work_dir.run_jj(["push", "--bookmark=missing-name"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Error: Won't push commit e8a77cb24da9 since it has no author and/or committer set
@@ -2096,7 +2074,7 @@ fn test_git_push_missing_committer() {
         .run_jj(["bookmark", "create", "-r@", "missing-email"])
         .success();
     run_without_var("JJ_EMAIL", &["describe", "-m=no committer email"]);
-    let output = work_dir.run_jj(["git", "push", "--bookmark=missing-email"]);
+    let output = work_dir.run_jj(["push", "--bookmark=missing-email"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Error: Won't push commit 971c50fd8d1d since it has no author and/or committer set
@@ -2108,7 +2086,7 @@ fn test_git_push_missing_committer() {
     // Test message when there are multiple reasons (missing committer and
     // description)
     run_without_var("JJ_EMAIL", &["describe", "-m=", "missing-email"]);
-    let output = work_dir.run_jj(["git", "push", "--bookmark=missing-email"]);
+    let output = work_dir.run_jj(["push", "--bookmark=missing-email"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Error: Won't push commit 4bd3b55c7759 since it has no description and has no author and/or committer set
@@ -2141,7 +2119,7 @@ fn test_git_push_missing_committer_in_immutable() {
         .run_jj(["bookmark", "create", "-r@", "my-bookmark"])
         .success();
 
-    let output = work_dir.run_jj(["git", "push", "--bookmark=my-bookmark", "--dry-run"]);
+    let output = work_dir.run_jj(["push", "--bookmark=my-bookmark", "--dry-run"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Error: Won't push commit ab230f98c812 since it has no author and/or committer set
@@ -2151,7 +2129,7 @@ fn test_git_push_missing_committer_in_immutable() {
     ");
 
     test_env.add_config(r#"revset-aliases."immutable_heads()" = "imm""#);
-    let output = work_dir.run_jj(["git", "push", "--bookmark=my-bookmark", "--dry-run"]);
+    let output = work_dir.run_jj(["push", "--bookmark=my-bookmark", "--dry-run"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Changes to push to origin:
@@ -2171,14 +2149,14 @@ fn test_git_push_deleted() {
     origin_dir
         .run_jj(["tag", "set", "tag1", "-rbookmark1"])
         .success();
-    origin_dir.run_jj(["git", "export"]).success();
-    work_dir.run_jj(["git", "fetch", "--tag=*"]).success();
+    origin_dir.publish_git_refs();
+    work_dir.run_jj(["fetch", "--tag=*"]).success();
 
     work_dir
         .run_jj(["bookmark", "delete", "bookmark1"])
         .success();
     work_dir.run_jj(["tag", "delete", "tag1"]).success();
-    let output = work_dir.run_jj(["git", "push", "--deleted"]);
+    let output = work_dir.run_jj(["push", "--deleted"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Changes to push to origin:
@@ -2197,7 +2175,7 @@ fn test_git_push_deleted() {
     ◆  zzzzzzzz root() 00000000
     [EOF]
     ");
-    let output = work_dir.run_jj(["git", "push", "--deleted"]);
+    let output = work_dir.run_jj(["push", "--deleted"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Nothing changed.
@@ -2222,14 +2200,14 @@ fn test_git_push_conflicting_bookmarks() -> TestResult {
     git_repo
         .find_reference("refs/remotes/origin/bookmark2")?
         .delete()?;
-    work_dir.run_jj(["git", "import"]).success();
+    work_dir.import_git_refs();
     work_dir
         .run_jj(["new", "root()", "-m=description 3"])
         .success();
     work_dir
         .run_jj(["bookmark", "create", "-r@", "bookmark2"])
         .success();
-    work_dir.run_jj(["git", "fetch"]).success();
+    work_dir.run_jj(["fetch"]).success();
     insta::assert_snapshot!(get_bookmark_output(&work_dir), @"
     bookmark1: qpvuntsm 9b2e76de (empty) description 1
       @git: qpvuntsm 9b2e76de (empty) description 1
@@ -2251,7 +2229,7 @@ fn test_git_push_conflicting_bookmarks() -> TestResult {
     };
 
     // Conflicting bookmark at @
-    let output = work_dir.run_jj(["git", "push"]);
+    let output = work_dir.run_jj(["push"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Warning: Bookmark bookmark2 is conflicted
@@ -2261,7 +2239,7 @@ fn test_git_push_conflicting_bookmarks() -> TestResult {
     ");
 
     // --bookmark should be blocked by conflicting bookmark
-    let output = work_dir.run_jj(["git", "push", "--bookmark", "bookmark2"]);
+    let output = work_dir.run_jj(["push", "--bookmark", "bookmark2"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Error: Bookmark bookmark2 is conflicted
@@ -2272,7 +2250,7 @@ fn test_git_push_conflicting_bookmarks() -> TestResult {
 
     // --all shouldn't be blocked by conflicting bookmark
     bump_bookmark1();
-    let output = work_dir.run_jj(["git", "push", "--all"]);
+    let output = work_dir.run_jj(["push", "--all"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Warning: Bookmark bookmark2 is conflicted
@@ -2284,7 +2262,7 @@ fn test_git_push_conflicting_bookmarks() -> TestResult {
 
     // --revisions shouldn't be blocked by conflicting bookmark
     bump_bookmark1();
-    let output = work_dir.run_jj(["git", "push", "-rall()"]);
+    let output = work_dir.run_jj(["push", "-rall()"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Warning: Bookmark bookmark2 is conflicted
@@ -2311,13 +2289,13 @@ fn test_git_push_deleted_untracked() {
     work_dir
         .run_jj(["bookmark", "untrack", "bookmark1"])
         .success();
-    let output = work_dir.run_jj(["git", "push", "--deleted"]);
+    let output = work_dir.run_jj(["push", "--deleted"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Nothing changed.
     [EOF]
     ");
-    let output = work_dir.run_jj(["git", "push", "--bookmark=bookmark1"]);
+    let output = work_dir.run_jj(["push", "--bookmark=bookmark1"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Warning: No matching bookmarks for names: bookmark1
@@ -2331,7 +2309,7 @@ fn test_git_push_deleted_remote_conflict() {
     let test_env = TestEnvironment::default();
 
     // create origin
-    test_env.run_jj_in(".", ["git", "init", "origin"]).success();
+    test_env.run_jj_in(".", ["init", "origin"]).success();
     let origin_dir = test_env.work_dir("origin");
     let origin_git_repo_path = git_repo_dir_for_jj_repo(&origin_dir);
     origin_dir
@@ -2340,14 +2318,13 @@ fn test_git_push_deleted_remote_conflict() {
     origin_dir
         .run_jj(["bookmark", "create", "-r@", "my-bookmark"])
         .success();
-    origin_dir.run_jj(["git", "export"]).success();
+    origin_dir.publish_git_refs();
 
     // clone without colocation
     test_env
         .run_jj_in(
             ".",
             [
-                "git",
                 "clone",
                 "--config=remotes.origin.auto-track-bookmarks='*'",
                 origin_git_repo_path.to_str().unwrap(),
@@ -2363,8 +2340,8 @@ fn test_git_push_deleted_remote_conflict() {
     origin_dir
         .run_jj(["bookmark", "move", "my-bookmark", "--to", "@"])
         .success();
-    origin_dir.run_jj(["git", "export"]).success();
-    work_dir.run_jj(["git", "fetch"]).success();
+    origin_dir.publish_git_refs();
+    work_dir.run_jj(["fetch"]).success();
 
     // adjust the origin again, fetch concurrently
     let origin_dir = test_env.work_dir("origin");
@@ -2381,8 +2358,8 @@ fn test_git_push_deleted_remote_conflict() {
             "--allow-backwards",
         ])
         .success();
-    origin_dir.run_jj(["git", "export"]).success();
-    work_dir.run_jj(["git", "fetch", "--at-op=@-"]).success();
+    origin_dir.publish_git_refs();
+    work_dir.run_jj(["fetch", "--at-op=@-"]).success();
     insta::assert_snapshot!(get_bookmark_output(&work_dir), @"
     my-bookmark (conflicted):
       - qpvuntsm/0 9b2e76de (hidden) (empty) description 1
@@ -2407,11 +2384,11 @@ fn test_git_push_deleted_remote_conflict() {
       + znkkpsqq 7b393945 (empty) description 3
     [EOF]
     ");
-    let output = work_dir.run_jj(["git", "push", "--deleted"]);
+    let output = work_dir.run_jj(["push", "--deleted"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Warning: Bookmark my-bookmark@origin is conflicted
-    Hint: Run `jj git fetch` to update the conflicted remote bookmark.
+    Hint: Run `kk fetch` to update the conflicted remote bookmark.
     Nothing changed.
     [EOF]
     ");
@@ -2431,8 +2408,8 @@ fn test_git_push_tracked_vs_all() {
     origin_dir
         .run_jj(["tag", "set", "tag2", "-rbookmark2"])
         .success();
-    origin_dir.run_jj(["git", "export"]).success();
-    work_dir.run_jj(["git", "fetch", "--tag=*"]).success();
+    origin_dir.publish_git_refs();
+    work_dir.run_jj(["fetch", "--tag=*"]).success();
     // Update bookmarks and tags
     work_dir
         .run_jj(["new", "bookmark1", "-mmoved bookmark1"])
@@ -2472,9 +2449,9 @@ fn test_git_push_tracked_vs_all() {
     ");
 
     // At this point, only bookmark2 and tags are still tracked.
-    // `jj git push --tracked --deleted` would try to push them and no other
+    // `kk push --tracked --deleted` would try to push them and no other
     // bookmarks nor tags.
-    let output = work_dir.run_jj(["git", "push", "--tracked", "--dry-run"]);
+    let output = work_dir.run_jj(["push", "--tracked", "--dry-run"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Warning: Refusing to push deleted bookmark bookmark2
@@ -2484,7 +2461,7 @@ fn test_git_push_tracked_vs_all() {
     Nothing changed.
     [EOF]
     ");
-    let output = work_dir.run_jj(["git", "push", "--tracked", "--deleted", "--dry-run"]);
+    let output = work_dir.run_jj(["push", "--tracked", "--deleted", "--dry-run"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Changes to push to origin:
@@ -2507,7 +2484,7 @@ fn test_git_push_tracked_vs_all() {
     ");
 
     // Now, no bookmarks are tracked. --tracked would push tags only
-    let output = work_dir.run_jj(["git", "push", "--tracked"]);
+    let output = work_dir.run_jj(["push", "--tracked"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Warning: Refusing to push deleted tag tag2
@@ -2532,7 +2509,7 @@ fn test_git_push_tracked_vs_all() {
     //   deleted", as can be seen above.
     // - We could consider showing some hint on `jj bookmark untrack bookmark2
     //   --remote=origin` instead of showing an error here.
-    let output = work_dir.run_jj(["git", "push", "--all"]);
+    let output = work_dir.run_jj(["push", "--all"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Warning: Non-tracking remote bookmark bookmark1@origin exists
@@ -2561,7 +2538,7 @@ fn test_git_push_moved_forward_untracked() {
     work_dir
         .run_jj(["bookmark", "untrack", "bookmark1"])
         .success();
-    let output = work_dir.run_jj(["git", "push"]);
+    let output = work_dir.run_jj(["push"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Warning: Non-tracking remote bookmark bookmark1@origin exists
@@ -2586,7 +2563,7 @@ fn test_git_push_moved_sideways_untracked() {
     work_dir
         .run_jj(["bookmark", "untrack", "bookmark1"])
         .success();
-    let output = work_dir.run_jj(["git", "push"]);
+    let output = work_dir.run_jj(["push"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Warning: Non-tracking remote bookmark bookmark1@origin exists
@@ -2608,14 +2585,14 @@ fn test_git_push_to_remote_named_git() {
     };
     git::rename_remote(&git_repo_path, "origin", "git");
 
-    let output = work_dir.run_jj(["git", "push", "--all", "--remote=git"]);
+    let output = work_dir.run_jj(["push", "--all", "--remote=git"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Changes to push to git:
       bookmark: bookmark1 [add to 9b2e76de3920]
       bookmark: bookmark2 [add to 38a204733702]
-    Error: Git remote named 'git' is reserved for local Git repository
-    Hint: Run `jj git remote rename` to give a different name.
+    Error: Git remote name 'git' is reserved
+    Hint: Run `kk remote rename` to give a different name.
     [EOF]
     [exit status: 1]
     ");
@@ -2633,14 +2610,14 @@ fn test_git_push_to_remote_with_slashes() {
     };
     git::rename_remote(&git_repo_path, "origin", "slash/origin");
 
-    let output = work_dir.run_jj(["git", "push", "--all", "--remote=slash/origin"]);
+    let output = work_dir.run_jj(["push", "--all", "--remote=slash/origin"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Changes to push to slash/origin:
       bookmark: bookmark1 [add to 9b2e76de3920]
       bookmark: bookmark2 [add to 38a204733702]
     Error: Git remotes with slashes are incompatible with jj: slash/origin
-    Hint: Run `jj git remote rename` to give a different name.
+    Hint: Run `kk remote rename` to give a different name.
     [EOF]
     [exit status: 1]
     ");
@@ -2659,7 +2636,7 @@ fn test_git_push_commits_not_ready() {
         .success();
 
     // ready to push
-    let output = work_dir.run_jj(["git", "push", "--dry-run"]);
+    let output = work_dir.run_jj(["push", "--dry-run"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Changes to push to origin:
@@ -2675,7 +2652,7 @@ fn test_git_push_commits_not_ready() {
                 .env_remove("JJ_USER")
         })
         .success();
-    let output = work_dir.run_jj(["git", "push"]);
+    let output = work_dir.run_jj(["push"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Warning: Won't push bookmark bookmark2: commit b63db0e60f60 has no author and/or committer set
@@ -2685,7 +2662,7 @@ fn test_git_push_commits_not_ready() {
     ");
 
     // rejected for both private content and empty username
-    let output = work_dir.run_jj(["git", "push", "--config", "git.private-commits=all()"]);
+    let output = work_dir.run_jj(["push", "--config", "git.private-commits=all()"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Warning: Won't push bookmark bookmark2: commit b63db0e60f60 has no author and/or committer set and is private
@@ -2697,7 +2674,6 @@ fn test_git_push_commits_not_ready() {
 
     // still rejected even with --allow-private
     let output = work_dir.run_jj([
-        "git",
         "push",
         "--config",
         "git.private-commits=all()",
@@ -2783,7 +2759,14 @@ fn test_git_push_sign_on_push() {
     ◆
     [EOF]
     ");
-    let output = work_dir.run_jj(["git", "push", "--dry-run"]);
+    test_env.add_config(
+        r#"
+    signing.backend = "test"
+    signing.key = "impeccable"
+    git.sign-on-push = true
+    "#,
+    );
+    let output = work_dir.run_jj(["push", "--dry-run"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Changes to push to origin:
@@ -2805,7 +2788,7 @@ fn test_git_push_sign_on_push() {
     ◆
     [EOF]
     ");
-    let output = work_dir.run_jj(["git", "push"]);
+    let output = work_dir.run_jj(["push"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Updated signatures of 2 commits.
@@ -2847,7 +2830,7 @@ fn test_git_push_sign_on_push() {
     [EOF]
     ");
     test_env.add_config(r#"revset-aliases."immutable_heads()" = "bookmark2""#);
-    let output = work_dir.run_jj(["git", "push"]);
+    let output = work_dir.run_jj(["push"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Warning: Skipped signing 1 immutable commits:
@@ -2922,7 +2905,6 @@ fn test_git_push_sign_on_push() {
     [EOF]
     ");
     let output = work_dir.run_jj([
-        "git",
         "push",
         "-b",
         "bookmark1",
@@ -3190,7 +3172,7 @@ fn test_git_push_rejected_by_remote() -> TestResult {
     work_dir.run_jj(["bookmark", "move", "bookmark1"]).success();
 
     // push bookmark
-    let output = work_dir.run_jj(["git", "push"]);
+    let output = work_dir.run_jj(["push"]);
 
     // The git remote sideband adds a dummy suffix of 8 spaces to attempt to clear
     // any leftover data. This is done to help with cases where the line is
@@ -3222,8 +3204,8 @@ fn test_git_push_rejected_by_remote() -> TestResult {
 #[test]
 fn test_git_push_unmapped_refs() {
     let test_env = TestEnvironment::default();
-    test_env.run_jj_in(".", ["git", "init", "origin"]).success();
-    test_env.run_jj_in(".", ["git", "init", "local"]).success();
+    test_env.run_jj_in(".", ["init", "origin"]).success();
+    test_env.run_jj_in(".", ["init", "local"]).success();
     let local_dir = test_env.work_dir("local");
 
     // Set up remote with refspecs that map only specific branch
@@ -3235,7 +3217,7 @@ fn test_git_push_unmapped_refs() {
     "#});
     local_dir.write_file(".git/config", data);
     local_dir
-        .run_jj(["git", "remote", "set-url", "origin", "../origin"])
+        .run_jj(["remote", "set-url", "origin", "../origin"])
         .success();
     local_dir.export_git_refs();
 
@@ -3255,7 +3237,7 @@ fn test_git_push_unmapped_refs() {
     local_dir.export_git_refs();
 
     // bookmark1 isn't mapped in Git, but can still be pushed
-    let output = local_dir.run_jj(["git", "push", "--bookmark=bookmark1"]);
+    let output = local_dir.run_jj(["push", "--bookmark=bookmark1"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Changes to push to origin:
@@ -3266,17 +3248,15 @@ fn test_git_push_unmapped_refs() {
     // Remote bookmark for bookmark1 is created and exported by jj
     insta::assert_snapshot!(get_bookmark_output(&local_dir), @"
     bookmark1: rlvkpnrz 5792bfac (empty) commit1
-      @git: rlvkpnrz 5792bfac (empty) commit1
       @origin: rlvkpnrz 5792bfac (empty) commit1
     bookmark2: zsuskuln aa5df56a (empty) commit2
-      @git: zsuskuln aa5df56a (empty) commit2
       @origin (not created yet)
     [EOF]
     ");
 
     // Make export of bookmark2 fail by creating non-empty directory
     local_dir.write_file(".git/refs/remotes/origin/bookmark2/dummy.lock", "");
-    let output = local_dir.run_jj(["git", "push", "--bookmark=bookmark2"]);
+    let output = local_dir.run_jj(["push", "--bookmark=bookmark2"]);
     insta::assert_snapshot!(output, @r#"
     ------- stderr -------
     Changes to push to origin:
@@ -3293,30 +3273,21 @@ fn test_git_push_unmapped_refs() {
     // reported again
     insta::assert_snapshot!(get_bookmark_output(&local_dir), @r#"
     bookmark1: rlvkpnrz 5792bfac (empty) commit1
-      @git: rlvkpnrz 5792bfac (empty) commit1
       @origin: rlvkpnrz 5792bfac (empty) commit1
     bookmark2: zsuskuln aa5df56a (empty) commit2
-      @git: zsuskuln aa5df56a (empty) commit2
-      @origin: zsuskuln aa5df56a (empty) commit2
+      @origin (not created yet)
     [EOF]
-    ------- stderr -------
-    Warning: Failed to export some bookmarks:
-      bookmark2@origin: Failed to set: Could not commit reference, reference="refs/remotes/origin/bookmark2": Directory not empty: Directory not empty: Directory not empty
-    [EOF]
-    "#);
+    ");
 }
 
 fn add_remote(test_env: &TestEnvironment, work_dir: &TestWorkDir, name: &str) {
-    test_env
-        .run_jj_in(".", ["git", "init", "--colocate", name])
-        .success();
+    test_env.run_jj_in(".", ["init", name]).success();
     work_dir
         .run_jj([
-            "git",
             "remote",
             "add",
             name,
-            test_env.work_dir(name).root().to_str().unwrap(),
+            test_env.work_dir(name).git_dir().to_str().unwrap(),
         ])
         .success();
     work_dir.run_jj(["bookmark", "track", "*"]).success();
@@ -3342,7 +3313,6 @@ fn test_git_push_parse_multiple_remotes_from_args_or_config() {
             .run_jj(
                 [
                     r#"--config=git.push=["other_1", "other_2"]"#,
-                    "git",
                     "push",
                     "-bbookmark1",
                     "--dry-run",
@@ -3376,7 +3346,6 @@ fn test_git_push_named_multiple_remotes_from_config() {
     let output = local_dir
         .run_jj([
             r#"--config=git.push=["other_1", "other_2"]"#,
-            "git",
             "push",
             "--named=named-bookmark=@",
         ])

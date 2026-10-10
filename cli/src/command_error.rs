@@ -702,7 +702,6 @@ impl From<TrailerParseError> for CommandError {
 #[cfg(feature = "git")]
 mod git {
     use jj_lib::git::GitDefaultRefspecError;
-    use jj_lib::git::GitExportError;
     use jj_lib::git::GitFetchError;
     use jj_lib::git::GitImportError;
     use jj_lib::git::GitPushError;
@@ -738,18 +737,12 @@ jj currently does not support partial clones. To use jj with this repository, tr
         }
     }
 
-    impl From<GitExportError> for CommandError {
-        fn from(err: GitExportError) -> Self {
-            user_error_with_message("Failed to export refs to underlying Git repo", err)
-        }
-    }
-
     impl From<GitFetchError> for CommandError {
         fn from(err: GitFetchError) -> Self {
             match err {
                 GitFetchError::NoSuchRemote(_) => user_error(err),
                 GitFetchError::RemoteName(_) => {
-                    user_error(err).hinted("Run `jj git remote rename` to give a different name.")
+                    user_error(err).hinted("Run `kk remote rename` to give a different name.")
                 }
                 GitFetchError::RefExpansion(err) => err.into(),
                 GitFetchError::RejectedUpdates(_)
@@ -783,7 +776,7 @@ jj currently does not support partial clones. To use jj with this repository, tr
             match err {
                 GitPushError::NoSuchRemote(_) => user_error(err),
                 GitPushError::RemoteName(_) => {
-                    user_error(err).hinted("Run `jj git remote rename` to give a different name.")
+                    user_error(err).hinted("Run `kk remote rename` to give a different name.")
                 }
                 GitPushError::Subprocess(_) => user_error(err),
                 GitPushError::UnexpectedBackend(_) => user_error(err),

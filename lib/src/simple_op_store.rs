@@ -678,30 +678,9 @@ fn view_from_proto(proto: crate::protos::simple_op_store::View) -> Result<View, 
         remote_views = remote_views_from_proto(proto.remote_views)?;
     }
 
-    #[cfg(feature = "git")]
-    if !proto.has_git_refs_migrated_to_remote_tags {
-        tracing::info!("migrating Git-tracking tags");
-        let git_tags: BTreeMap<_, _> = git_refs
-            .iter()
-            .filter_map(|(full_name, target)| {
-                let name = full_name.as_str().strip_prefix("refs/tags/")?;
-                assert!(!name.is_empty());
-                let name: RefNameBuf = name.into();
-                let remote_ref = RemoteRef {
-                    target: target.clone(),
-                    state: RemoteRefState::Tracked,
-                };
-                Some((name, remote_ref))
-            })
-            .collect();
-        if !git_tags.is_empty() {
-            let git_view = remote_views
-                .entry(crate::git::REMOTE_NAME_FOR_LOCAL_GIT_REPO.to_owned())
-                .or_default();
-            assert!(git_view.tags.is_empty());
-            git_view.tags = git_tags;
-        }
-    }
+    // Older views may contain the synthetic remote used to mirror local Git refs.
+    // Keep the operation format readable without treating it as a real remote.
+    remote_views.remove(crate::ref_name::RemoteName::new("git"));
 
     let mut git_heads: BTreeMap<WorkspaceNameBuf, RefTarget> = proto
         .git_heads
@@ -1292,6 +1271,29 @@ mod tests {
         }
         let view = view_from_proto(proto).unwrap();
         assert_eq!(view.remote_views, orig_remote_views);
+    fn test_ignore_legacy_local_git_remote() {
+        let mut original = create_view();
+        let origin = original.remote_views[crate::ref_name::RemoteName::new("origin")].clone();
+        original.remote_views.insert("git".into(), origin.clone());
+
+        let mut proto = view_to_proto(&original);
+        proto.has_git_refs_migrated_to_remote_tags = false;
+        let view = view_from_proto(proto).unwrap();
+        assert!(
+            !view
+                .remote_views
+                .contains_key(crate::ref_name::RemoteName::new("git"))
+        );
+        assert_eq!(
+            view.remote_views[crate::ref_name::RemoteName::new("origin")],
+            origin
+        );
+        assert_eq!(view.local_bookmarks, original.local_bookmarks);
+        assert_eq!(view.local_tags, original.local_tags);
+        assert_eq!(view.git_refs, original.git_refs);
+        assert_eq!(view.git_heads, original.git_heads);
+        assert_eq!(view.head_ids, original.head_ids);
+        assert_eq!(view_from_proto(view_to_proto(&view)).unwrap(), view);
     }
 
     #[test]

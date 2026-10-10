@@ -208,7 +208,7 @@ fn test_git_eol_legacy_override(mode: &str, stored: &[u8]) -> TestResult {
         ConfigSource::User,
         &format!("working-copy.eol-conversion = \"{mode}\""),
     )?);
-    let settings = UserSettings::from_config(config)?;
+    let settings = UserSettings::from_config_and_home_dir(config, None)?;
     let mut work = TestWorkspace::init_with_backend_and_settings(TestRepoBackend::Git, &settings);
     configure(&mut work, "\n[core]\nautocrlf=invalid\neol=invalid\n")?;
     fs::write(

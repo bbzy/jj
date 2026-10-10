@@ -60,7 +60,7 @@ fn add_git_remote(
 ) -> gix::Repository {
     let repo = init_git_remote(test_env, remote);
     work_dir
-        .run_jj(["git", "remote", "add", remote, &format!("../{remote}")])
+        .run_jj(["remote", "add", remote, &format!("../{remote}")])
         .success();
 
     repo
@@ -122,14 +122,13 @@ fn clone_git_remote_into(
 #[test]
 fn test_git_fetch_with_default_config() {
     let test_env = TestEnvironment::default();
-    test_env
-        .run_jj_in(".", ["git", "init", "--colocate", "repo"])
-        .success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
     add_git_remote(&test_env, &work_dir, "origin");
 
-    // No refs should be exported to Git.
-    let output = work_dir.run_jj(["git", "fetch", "--no-integrate-operation"]);
+    // If supported, this should show fetched refs without actually updating
+    // refs on disk.
+    let output = work_dir.run_jj(["fetch", "--no-integrate-operation"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Fetching from Git remotes: origin
@@ -145,8 +144,7 @@ fn test_git_fetch_with_default_config() {
     [EOF]
     ");
 
-    // Remote refs can be fetched again.
-    let output = work_dir.run_jj(["git", "fetch"]);
+    let output = work_dir.run_jj(["fetch"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Fetching from Git remotes: origin
@@ -163,11 +161,11 @@ fn test_git_fetch_with_default_config() {
 fn test_git_fetch_default_remote() {
     let test_env = TestEnvironment::default();
     test_env.add_config("remotes.origin.auto-track-bookmarks = '*'");
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
     add_git_remote(&test_env, &work_dir, "origin");
 
-    work_dir.run_jj(["git", "fetch"]).success();
+    work_dir.run_jj(["fetch"]).success();
     insta::assert_snapshot!(get_bookmark_output(&work_dir), @"
     origin: qmyrypzk ab8b299e message
       @origin: qmyrypzk ab8b299e message
@@ -179,11 +177,11 @@ fn test_git_fetch_default_remote() {
 fn test_git_fetch_single_remote() {
     let test_env = TestEnvironment::default();
     test_env.add_config("remotes.rem1.auto-track-bookmarks = '*'");
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
     add_git_remote(&test_env, &work_dir, "rem1");
 
-    let output = work_dir.run_jj(["git", "fetch"]);
+    let output = work_dir.run_jj(["fetch"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Hint: Fetching from the only existing remote: rem1
@@ -202,11 +200,11 @@ fn test_git_fetch_single_remote() {
 fn test_git_fetch_single_remote_all_remotes_flag() {
     let test_env = TestEnvironment::default();
     test_env.add_config("remotes.rem1.auto-track-bookmarks = '*'");
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
     add_git_remote(&test_env, &work_dir, "rem1");
 
-    work_dir.run_jj(["git", "fetch", "--all-remotes"]).success();
+    work_dir.run_jj(["fetch", "--all-remotes"]).success();
     insta::assert_snapshot!(get_bookmark_output(&work_dir), @"
     rem1: ppspxspk 4acd0343 message
       @rem1: ppspxspk 4acd0343 message
@@ -218,13 +216,11 @@ fn test_git_fetch_single_remote_all_remotes_flag() {
 fn test_git_fetch_single_remote_from_arg() {
     let test_env = TestEnvironment::default();
     test_env.add_config("remotes.rem1.auto-track-bookmarks = '*'");
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
     add_git_remote(&test_env, &work_dir, "rem1");
 
-    work_dir
-        .run_jj(["git", "fetch", "--remote", "rem1"])
-        .success();
+    work_dir.run_jj(["fetch", "--remote", "rem1"]).success();
     insta::assert_snapshot!(get_bookmark_output(&work_dir), @"
     rem1: ppspxspk 4acd0343 message
       @rem1: ppspxspk 4acd0343 message
@@ -236,12 +232,12 @@ fn test_git_fetch_single_remote_from_arg() {
 fn test_git_fetch_single_remote_from_config() {
     let test_env = TestEnvironment::default();
     test_env.add_config("remotes.rem1.auto-track-bookmarks = '*'");
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
     add_git_remote(&test_env, &work_dir, "rem1");
     test_env.add_config(r#"git.fetch = "rem1""#);
 
-    work_dir.run_jj(["git", "fetch"]).success();
+    work_dir.run_jj(["fetch"]).success();
     insta::assert_snapshot!(get_bookmark_output(&work_dir), @"
     rem1: ppspxspk 4acd0343 message
       @rem1: ppspxspk 4acd0343 message
@@ -254,13 +250,13 @@ fn test_git_fetch_multiple_remotes() {
     let test_env = TestEnvironment::default();
     test_env.add_config("remotes.rem1.auto-track-bookmarks = '*'");
     test_env.add_config("remotes.rem2.auto-track-bookmarks = '*'");
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
     add_git_remote(&test_env, &work_dir, "rem1");
     add_git_remote(&test_env, &work_dir, "rem2");
 
     work_dir
-        .run_jj(["git", "fetch", "--remote", "rem1", "--remote", "rem2"])
+        .run_jj(["fetch", "--remote", "rem1", "--remote", "rem2"])
         .success();
     insta::assert_snapshot!(get_bookmark_output(&work_dir), @"
     rem1: ppspxspk 4acd0343 message
@@ -274,7 +270,7 @@ fn test_git_fetch_multiple_remotes() {
 #[test]
 fn test_git_fetch_default_bookmarks_and_tags() {
     let test_env = TestEnvironment::default();
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
 
     let rem1_repo = add_git_remote(&test_env, &work_dir, "rem1");
@@ -299,7 +295,7 @@ fn test_git_fetch_default_bookmarks_and_tags() {
         fetch-bookmarks = 'branch2'
         fetch-tags = 'tag2'
     "});
-    let output = work_dir.run_jj(["git", "fetch", "--all-remotes"]);
+    let output = work_dir.run_jj(["fetch", "--all-remotes"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Fetching from Git remotes: rem1, rem2
@@ -312,7 +308,7 @@ fn test_git_fetch_default_bookmarks_and_tags() {
 
     // Default fetch-bookmarks/tags should be disabled by --branch
     work_dir.run_jj(["op", "restore", &setup_opid]).success();
-    let output = work_dir.run_jj(["git", "fetch", "--all-remotes", "--branch=*"]);
+    let output = work_dir.run_jj(["fetch", "--all-remotes", "--branch=*"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Fetching from Git remotes: rem1, rem2
@@ -327,7 +323,7 @@ fn test_git_fetch_default_bookmarks_and_tags() {
 
     // Default fetch-bookmarks/tags should be disabled by --tag
     work_dir.run_jj(["op", "restore", &setup_opid]).success();
-    let output = work_dir.run_jj(["git", "fetch", "--all-remotes", "--tag=~*"]);
+    let output = work_dir.run_jj(["fetch", "--all-remotes", "--tag=~*"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Fetching from Git remotes: rem1, rem2
@@ -339,7 +335,7 @@ fn test_git_fetch_default_bookmarks_and_tags() {
 #[test]
 fn test_git_fetch_with_ignored_refspecs() {
     let test_env = TestEnvironment::default();
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let source_repo = init_git_remote(&test_env, "origin");
 
     for branch in [
@@ -368,7 +364,7 @@ fn test_git_fetch_with_ignored_refspecs() {
         .expect("failed to update config file");
 
     // Should fetch "main" and "sub/yes" by default
-    let output = work_dir.run_jj(["git", "fetch"]);
+    let output = work_dir.run_jj(["fetch"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Warning: Ignored refspec `refs/heads/bar` from `origin`: fetch-only refspecs are not supported
@@ -386,7 +382,7 @@ fn test_git_fetch_with_ignored_refspecs() {
     ");
 
     // Can fetch ignored "sub/no" explicitly
-    let output = work_dir.run_jj(["git", "fetch", "--branch=sub/no"]);
+    let output = work_dir.run_jj(["fetch", "--branch=sub/no"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Fetching from Git remotes: origin
@@ -411,7 +407,7 @@ fn test_git_fetch_with_ignored_refspecs() {
     ");
 
     // Should not import "sub/no" because it is ignored by default
-    let output = work_dir.run_jj(["git", "fetch"]);
+    let output = work_dir.run_jj(["fetch"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Warning: Ignored refspec `refs/heads/bar` from `origin`: fetch-only refspecs are not supported
@@ -431,12 +427,12 @@ fn test_git_fetch_with_ignored_refspecs() {
 #[test]
 fn test_git_fetch_with_glob() {
     let test_env = TestEnvironment::default();
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
     add_git_remote(&test_env, &work_dir, "rem1");
     add_git_remote(&test_env, &work_dir, "rem2");
 
-    let output = work_dir.run_jj(["git", "fetch", "--remote", "*"]);
+    let output = work_dir.run_jj(["fetch", "--remote", "*"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Fetching from Git remotes: rem1, rem2
@@ -449,7 +445,7 @@ fn test_git_fetch_with_glob() {
 #[test]
 fn test_git_fetch_with_glob_and_exact_match() {
     let test_env = TestEnvironment::default();
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
     add_git_remote(&test_env, &work_dir, "rem1");
     add_git_remote(&test_env, &work_dir, "rem2");
@@ -457,7 +453,7 @@ fn test_git_fetch_with_glob_and_exact_match() {
     add_git_remote(&test_env, &work_dir, "upstream2");
     add_git_remote(&test_env, &work_dir, "origin");
 
-    let output = work_dir.run_jj(["git", "fetch", "--remote=rem*", "--remote=origin"]);
+    let output = work_dir.run_jj(["fetch", "--remote=rem*", "--remote=origin"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Fetching from Git remotes: origin, rem1, rem2
@@ -472,13 +468,13 @@ fn test_git_fetch_with_glob_and_exact_match() {
 fn test_git_fetch_with_glob_from_config() {
     let test_env = TestEnvironment::default();
     test_env.add_config(r#"git.fetch = "rem*""#);
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
     add_git_remote(&test_env, &work_dir, "rem1");
     add_git_remote(&test_env, &work_dir, "rem2");
     add_git_remote(&test_env, &work_dir, "upstream");
 
-    let output = work_dir.run_jj(["git", "fetch"]);
+    let output = work_dir.run_jj(["fetch"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Fetching from Git remotes: rem1, rem2
@@ -491,11 +487,11 @@ fn test_git_fetch_with_glob_from_config() {
 #[test]
 fn test_git_fetch_with_glob_with_no_matching_remotes() {
     let test_env = TestEnvironment::default();
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
     add_git_remote(&test_env, &work_dir, "upstream");
 
-    let output = work_dir.run_jj(["git", "fetch", "--remote=rem*"]);
+    let output = work_dir.run_jj(["fetch", "--remote=rem*"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Error: No git remotes to fetch from
@@ -511,20 +507,18 @@ fn test_git_fetch_all_remotes() {
     let test_env = TestEnvironment::default();
     test_env.add_config("remotes.rem1.auto-track-bookmarks = '*'");
     test_env.add_config("remotes.rem2.auto-track-bookmarks = '*'");
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
     add_git_remote(&test_env, &work_dir, "rem1");
     add_git_remote(&test_env, &work_dir, "rem2");
 
     // add empty [remote "rem3"] section to .git/config, which should be ignored
     work_dir
-        .run_jj(["git", "remote", "add", "rem3", "../unknown"])
+        .run_jj(["remote", "add", "rem3", "../unknown"])
         .success();
-    work_dir
-        .run_jj(["git", "remote", "remove", "rem3"])
-        .success();
+    work_dir.run_jj(["remote", "remove", "rem3"]).success();
 
-    work_dir.run_jj(["git", "fetch", "--all-remotes"]).success();
+    work_dir.run_jj(["fetch", "--all-remotes"]).success();
     insta::assert_snapshot!(get_bookmark_output(&work_dir), @"
     rem1: ppspxspk 4acd0343 message
       @rem1: ppspxspk 4acd0343 message
@@ -539,13 +533,13 @@ fn test_git_fetch_multiple_remotes_from_config() {
     let test_env = TestEnvironment::default();
     test_env.add_config("remotes.rem1.auto-track-bookmarks = '*'");
     test_env.add_config("remotes.rem2.auto-track-bookmarks = '*'");
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
     add_git_remote(&test_env, &work_dir, "rem1");
     add_git_remote(&test_env, &work_dir, "rem2");
     test_env.add_config(r#"git.fetch = ["rem1", "rem2"]"#);
 
-    work_dir.run_jj(["git", "fetch"]).success();
+    work_dir.run_jj(["fetch"]).success();
     insta::assert_snapshot!(get_bookmark_output(&work_dir), @"
     rem1: ppspxspk 4acd0343 message
       @rem1: ppspxspk 4acd0343 message
@@ -558,10 +552,10 @@ fn test_git_fetch_multiple_remotes_from_config() {
 #[test]
 fn test_git_fetch_no_matching_remote() {
     let test_env = TestEnvironment::default();
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
 
-    let output = work_dir.run_jj(["git", "fetch", "--remote", "rem1"]);
+    let output = work_dir.run_jj(["fetch", "--remote", "rem1"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Warning: No matching remotes for names: rem1
@@ -570,7 +564,7 @@ fn test_git_fetch_no_matching_remote() {
     [exit status: 1]
     ");
 
-    let output = work_dir.run_jj(["git", "fetch", "--remote=rem1", "--remote=rem2"]);
+    let output = work_dir.run_jj(["fetch", "--remote=rem1", "--remote=rem2"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Warning: No matching remotes for names: rem1, rem2
@@ -585,11 +579,11 @@ fn test_git_fetch_no_matching_remote() {
 #[test]
 fn test_git_fetch_nonexistent_remote() {
     let test_env = TestEnvironment::default();
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
     add_git_remote(&test_env, &work_dir, "rem1");
 
-    let output = work_dir.run_jj(["git", "fetch", "--remote", "rem1", "--remote", "rem2"]);
+    let output = work_dir.run_jj(["fetch", "--remote", "rem1", "--remote", "rem2"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Warning: No matching remotes for names: rem2
@@ -606,12 +600,12 @@ fn test_git_fetch_nonexistent_remote() {
 #[test]
 fn test_git_fetch_nonexistent_remote_from_config() {
     let test_env = TestEnvironment::default();
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
     add_git_remote(&test_env, &work_dir, "rem1");
     test_env.add_config(r#"git.fetch = ["rem1", "rem2"]"#);
 
-    let output = work_dir.run_jj(["git", "fetch"]);
+    let output = work_dir.run_jj(["fetch"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Warning: No matching remotes for names: rem2
@@ -643,12 +637,11 @@ fn test_git_fetch_from_remote_named_git() {
     work_dir.init_git_fixture().success();
 
     // Try fetching from the remote named 'git'.
-    let output = work_dir.run_jj(["git", "fetch", "--remote=git"]);
+    let output = work_dir.run_jj(["fetch", "--remote=git"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
-    Fetching from Git remotes: git
-    Error: Git remote named 'git' is reserved for local Git repository
-    Hint: Run `jj git remote rename` to give a different name.
+    Error: Git remote name 'git' is reserved
+    Hint: Run `kk remote rename` to give a different name.
     [EOF]
     [exit status: 1]
     ");
@@ -662,29 +655,19 @@ fn test_git_fetch_from_remote_named_git() {
     ------- stderr -------
     Warning: Failed to import some Git refs:
       refs/remotes/git/git
-    Hint: Git remote named 'git' is reserved for local Git repository.
-    Use `jj git remote rename` to give a different name.
-    [EOF]
-    ");
-
-    // Explicit import also works. Warnings should be printed with --quiet, but
-    // hints shouldn't.
-    insta::assert_snapshot!(work_dir.run_jj(["git", "import", "--quiet"]), @"
-    ------- stderr -------
-    Warning: Failed to import some Git refs:
-      refs/remotes/git/git
+    Hint: Git remote name 'git' is reserved.
+    Use `kk remote rename` to give a different name.
     [EOF]
     ");
 
     // The remote can be renamed, and the ref can be imported.
     work_dir
-        .run_jj(["git", "remote", "rename", "git", "bar"])
+        .run_jj(["remote", "rename", "git", "bar"])
         .success();
     let output = work_dir.run_jj(["bookmark", "list", "--all-remotes"]);
     insta::assert_snapshot!(output, @"
     git: vkponlun 400c483d message
       @bar: vkponlun 400c483d message
-      @git: vkponlun 400c483d message
     [EOF]
     ------- stderr -------
     Done importing changes from the underlying Git repo.
@@ -710,12 +693,12 @@ fn test_git_fetch_from_remote_with_slashes() {
     work_dir.init_git_fixture().success();
 
     // Try fetching from the remote named 'git'.
-    let output = work_dir.run_jj(["git", "fetch", "--remote=slash/origin"]);
+    let output = work_dir.run_jj(["fetch", "--remote=slash/origin"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Fetching from Git remotes: slash/origin
     Error: Git remotes with slashes are incompatible with jj: slash/origin
-    Hint: Run `jj git remote rename` to give a different name.
+    Hint: Run `kk remote rename` to give a different name.
     [EOF]
     [exit status: 1]
     ");
@@ -725,10 +708,10 @@ fn test_git_fetch_from_remote_with_slashes() {
 fn test_git_fetch_prune_before_updating_tips() -> TestResult {
     let test_env = TestEnvironment::default();
     test_env.add_config("remotes.origin.auto-track-bookmarks = '*'");
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
     let git_repo = add_git_remote(&test_env, &work_dir, "origin");
-    work_dir.run_jj(["git", "fetch"]).success();
+    work_dir.run_jj(["fetch"]).success();
     insta::assert_snapshot!(get_bookmark_output(&work_dir), @"
     origin: qmyrypzk ab8b299e message
       @origin: qmyrypzk ab8b299e message
@@ -746,7 +729,7 @@ fn test_git_fetch_prune_before_updating_tips() -> TestResult {
         "create new reference",
     )?;
 
-    work_dir.run_jj(["git", "fetch"]).success();
+    work_dir.run_jj(["fetch"]).success();
     insta::assert_snapshot!(get_bookmark_output(&work_dir), @"
     origin/subname: qmyrypzk ab8b299e message
       @origin: qmyrypzk ab8b299e message
@@ -759,7 +742,7 @@ fn test_git_fetch_prune_before_updating_tips() -> TestResult {
 fn test_git_fetch_conflicting_bookmarks() {
     let test_env = TestEnvironment::default();
     test_env.add_config("remotes.rem1.auto-track-bookmarks = '*'");
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
     add_git_remote(&test_env, &work_dir, "rem1");
 
@@ -775,7 +758,7 @@ fn test_git_fetch_conflicting_bookmarks() {
     ");
 
     work_dir
-        .run_jj(["git", "fetch", "--remote", "rem1", "--branch", "*"])
+        .run_jj(["fetch", "--remote", "rem1", "--branch", "*"])
         .success();
     // This should result in a CONFLICTED bookmark
     insta::assert_snapshot!(get_bookmark_output(&work_dir), @"
@@ -791,7 +774,7 @@ fn test_git_fetch_conflicting_bookmarks() {
 #[test]
 fn test_git_fetch_tags_by_name() -> TestResult {
     let test_env = TestEnvironment::default();
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
 
     // Create remote branches and tags
@@ -806,7 +789,7 @@ fn test_git_fetch_tags_by_name() -> TestResult {
     }
 
     // --tag disables default refspecs
-    let output = work_dir.run_jj(["git", "fetch", "--tag=~*"]);
+    let output = work_dir.run_jj(["fetch", "--tag=~*"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Fetching from Git remotes: origin
@@ -815,7 +798,7 @@ fn test_git_fetch_tags_by_name() -> TestResult {
     ");
 
     // Fetch branches but no tags
-    let output = work_dir.run_jj(["git", "fetch", "--branch=*", "--tag=~*"]);
+    let output = work_dir.run_jj(["fetch", "--branch=*", "--tag=~*"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Fetching from Git remotes: origin
@@ -824,7 +807,7 @@ fn test_git_fetch_tags_by_name() -> TestResult {
     ");
 
     // Fetch tag1
-    let output = work_dir.run_jj(["git", "fetch", "--tag=tag1"]);
+    let output = work_dir.run_jj(["fetch", "--tag=tag1"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Fetching from Git remotes: origin
@@ -833,7 +816,7 @@ fn test_git_fetch_tags_by_name() -> TestResult {
     ");
 
     // Fetch other tags
-    let output = work_dir.run_jj(["git", "fetch", "--tag=*"]);
+    let output = work_dir.run_jj(["fetch", "--tag=*"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Fetching from Git remotes: origin
@@ -859,7 +842,7 @@ fn test_git_fetch_tags_by_name() -> TestResult {
     origin_git_repo.find_reference("refs/tags/tag2")?.delete()?;
 
     // Fetch tag changes
-    let output = work_dir.run_jj(["git", "fetch", "--tag=*"]);
+    let output = work_dir.run_jj(["fetch", "--tag=*"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Fetching from Git remotes: origin
@@ -917,7 +900,7 @@ fn test_git_fetch_all() {
     git::init(source_dir.root());
 
     // Clone an empty repo. The target repo is a normal `jj` repo, *not* colocated
-    let output = test_env.run_jj_in(".", ["git", "clone", "source", "target"]);
+    let output = test_env.run_jj_in(".", ["clone", "source", "target"]);
     insta::assert_snapshot!(output, @r#"
     ------- stderr -------
     Fetching into new repo in "$TEST_ENV/target"
@@ -946,7 +929,7 @@ fn test_git_fetch_all() {
     [EOF]
     "#);
     insta::assert_snapshot!(get_bookmark_output(&target_dir), @"");
-    let output = target_dir.run_jj(["git", "fetch"]);
+    let output = target_dir.run_jj(["fetch"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Fetching from Git remotes: origin
@@ -1024,7 +1007,7 @@ fn test_git_fetch_all() {
       @origin: kkmpptxz 38288177 trunk1
     [EOF]
     ");
-    let output = target_dir.run_jj(["git", "fetch"]);
+    let output = target_dir.run_jj(["fetch"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Fetching from Git remotes: origin
@@ -1077,7 +1060,7 @@ fn test_git_fetch_some_of_many_bookmarks() {
     git::init(source_dir.root());
 
     // Clone an empty repo. The target repo is a normal `jj` repo, *not* colocated
-    let output = test_env.run_jj_in(".", ["git", "clone", "source", "target"]);
+    let output = test_env.run_jj_in(".", ["clone", "source", "target"]);
     insta::assert_snapshot!(output, @r#"
     ------- stderr -------
     Fetching into new repo in "$TEST_ENV/target"
@@ -1100,7 +1083,7 @@ fn test_git_fetch_some_of_many_bookmarks() {
     "#);
 
     // Test an error message
-    let output = target_dir.run_jj(["git", "fetch", "--branch", "'^:a*'"]);
+    let output = target_dir.run_jj(["fetch", "--branch", "'^:a*'"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Fetching from Git remotes: origin
@@ -1108,7 +1091,7 @@ fn test_git_fetch_some_of_many_bookmarks() {
     [EOF]
     [exit status: 1]
     ");
-    let output = target_dir.run_jj(["git", "fetch", "--branch", "exact:a*"]);
+    let output = target_dir.run_jj(["fetch", "--branch", "exact:a*"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Fetching from Git remotes: origin
@@ -1124,7 +1107,7 @@ fn test_git_fetch_some_of_many_bookmarks() {
     [EOF]
     "#);
     // Fetch one bookmark...
-    let output = target_dir.run_jj(["git", "fetch", "--branch", "b"]);
+    let output = target_dir.run_jj(["fetch", "--branch", "b"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Fetching from Git remotes: origin
@@ -1146,7 +1129,7 @@ fn test_git_fetch_some_of_many_bookmarks() {
     [EOF]
     ");
     // ...then fetch two others with a glob.
-    let output = target_dir.run_jj(["git", "fetch", "--branch", "a*"]);
+    let output = target_dir.run_jj(["fetch", "--branch", "a*"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Fetching from Git remotes: origin
@@ -1167,7 +1150,7 @@ fn test_git_fetch_some_of_many_bookmarks() {
     [EOF]
     "#);
     // Fetching the same bookmark again
-    let output = target_dir.run_jj(["git", "fetch", "--branch", "a1"]);
+    let output = target_dir.run_jj(["fetch", "--branch", "a1"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Fetching from Git remotes: origin
@@ -1220,7 +1203,7 @@ fn test_git_fetch_some_of_many_bookmarks() {
     ◆  000000000000 ""
     [EOF]
     "#);
-    let output = target_dir.run_jj(["git", "fetch", "--branch=~(a2 | trunk*)"]);
+    let output = target_dir.run_jj(["fetch", "--branch=~(a2 | trunk*)"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Fetching from Git remotes: origin
@@ -1260,7 +1243,7 @@ fn test_git_fetch_some_of_many_bookmarks() {
     ");
     // Now, let's fetch a2 and double-check that fetching a1 and b again doesn't do
     // anything.
-    let output = target_dir.run_jj(["git", "fetch", "--branch", "b", "--branch", "a*"]);
+    let output = target_dir.run_jj(["fetch", "--branch", "b", "--branch", "a*"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Fetching from Git remotes: origin
@@ -1304,7 +1287,7 @@ fn test_git_fetch_bookmarks_some_missing() {
     test_env.add_config("remotes.rem1.auto-track-bookmarks = '*'");
     test_env.add_config("remotes.rem2.auto-track-bookmarks = '*'");
     test_env.add_config("remotes.rem3.auto-track-bookmarks = '*'");
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
     add_git_remote(&test_env, &work_dir, "origin");
     add_git_remote(&test_env, &work_dir, "rem1");
@@ -1312,7 +1295,7 @@ fn test_git_fetch_bookmarks_some_missing() {
     add_git_remote(&test_env, &work_dir, "rem3");
 
     // single missing bookmark, implicit remotes (@origin)
-    let output = work_dir.run_jj(["git", "fetch", "--branch", "noexist"]);
+    let output = work_dir.run_jj(["fetch", "--branch", "noexist"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Fetching from Git remotes: origin
@@ -1323,9 +1306,7 @@ fn test_git_fetch_bookmarks_some_missing() {
     insta::assert_snapshot!(get_bookmark_output(&work_dir), @"");
 
     // multiple missing bookmarks, implicit remotes (@origin)
-    let output = work_dir.run_jj([
-        "git", "fetch", "--branch", "noexist1", "--branch", "noexist2",
-    ]);
+    let output = work_dir.run_jj(["fetch", "--branch", "noexist1", "--branch", "noexist2"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Fetching from Git remotes: origin
@@ -1336,7 +1317,7 @@ fn test_git_fetch_bookmarks_some_missing() {
     insta::assert_snapshot!(get_bookmark_output(&work_dir), @"");
 
     // single existing bookmark, implicit remotes (@origin)
-    let output = work_dir.run_jj(["git", "fetch", "--branch", "origin"]);
+    let output = work_dir.run_jj(["fetch", "--branch", "origin"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Fetching from Git remotes: origin
@@ -1352,8 +1333,8 @@ fn test_git_fetch_bookmarks_some_missing() {
     // multiple existing bookmark, explicit remotes, each bookmark is only in one
     // remote.
     let output = work_dir.run_jj([
-        "git", "fetch", "--branch", "rem1", "--branch", "rem2", "--branch", "rem3", "--remote",
-        "rem1", "--remote", "rem2", "--remote", "rem3",
+        "fetch", "--branch", "rem1", "--branch", "rem2", "--branch", "rem3", "--remote", "rem1",
+        "--remote", "rem2", "--remote", "rem3",
     ]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
@@ -1377,7 +1358,7 @@ fn test_git_fetch_bookmarks_some_missing() {
 
     // multiple bookmarks, one exists, one doesn't
     let output = work_dir.run_jj([
-        "git", "fetch", "--branch", "rem1", "--branch", "notexist", "--remote", "rem1",
+        "fetch", "--branch", "rem1", "--branch", "notexist", "--remote", "rem1",
     ]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
@@ -1402,13 +1383,13 @@ fn test_git_fetch_bookmarks_some_missing() {
 #[test]
 fn test_git_fetch_bookmarks_missing_with_subprocess_localized_message() {
     let test_env = TestEnvironment::default();
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
     add_git_remote(&test_env, &work_dir, "origin");
 
     // "fatal: couldn't find remote ref %s" shouldn't be localized.
     let output = work_dir.run_jj_with(|cmd| {
-        cmd.args(["git", "fetch", "--branch=unknown"])
+        cmd.args(["fetch", "--branch=unknown"])
             // Initialize locale as "en_US" which is the most common.
             .env("LC_ALL", "en_US.UTF-8")
             // Set some other locale variables for testing.
@@ -1430,11 +1411,11 @@ fn test_git_fetch_bookmarks_missing_with_subprocess_localized_message() {
 #[test]
 fn test_git_fetch_unsupported_branch_patterns() {
     let test_env = TestEnvironment::default();
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
     add_git_remote(&test_env, &work_dir, "origin");
 
-    let output = work_dir.run_jj(["git", "fetch", "--branch=x&y|z"]);
+    let output = work_dir.run_jj(["fetch", "--branch=x&y|z"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Fetching from Git remotes: origin
@@ -1445,7 +1426,7 @@ fn test_git_fetch_unsupported_branch_patterns() {
     ");
 
     // Unsupported glob pattern in negative refspecs
-    let output = work_dir.run_jj(["git", "fetch", "--branch=~'[xy]'"]);
+    let output = work_dir.run_jj(["fetch", "--branch=~'[xy]'"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Fetching from Git remotes: origin
@@ -1465,7 +1446,7 @@ fn test_git_fetch_undo() {
     git::init(source_dir.root());
 
     // Clone an empty repo. The target repo is a normal `jj` repo, *not* colocated
-    let output = test_env.run_jj_in(".", ["git", "clone", "source", "target"]);
+    let output = test_env.run_jj_in(".", ["clone", "source", "target"]);
     insta::assert_snapshot!(output, @r#"
     ------- stderr -------
     Fetching into new repo in "$TEST_ENV/target"
@@ -1490,7 +1471,7 @@ fn test_git_fetch_undo() {
     "#);
 
     // Fetch 2 bookmarks and tags
-    let output = target_dir.run_jj(["git", "fetch", "--branch=b|a1", "--tag=*"]);
+    let output = target_dir.run_jj(["fetch", "--branch=b|a1", "--tag=*"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Fetching from Git remotes: origin
@@ -1512,8 +1493,8 @@ fn test_git_fetch_undo() {
     let output = target_dir.run_jj(["undo"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
-    Undid operation: 23c6d6089da4 (2001-02-03 08:05:20) fetch from git remote(s) origin
-    Restored to operation: f9f128e730c0 (2001-02-03 08:05:07) add git remote origin
+    Undid operation: 450e0713ac6d (2001-02-03 08:05:20) fetch from git remote(s) origin
+    Restored to operation: acf89723cd9e (2001-02-03 08:05:07) add git remote origin
     [EOF]
     ");
     // The undo works as expected
@@ -1523,7 +1504,7 @@ fn test_git_fetch_undo() {
     [EOF]
     "#);
     // Now try to fetch just one bookmark and tags
-    let output = target_dir.run_jj(["git", "fetch", "--branch=b", "--tag=*"]);
+    let output = target_dir.run_jj(["fetch", "--branch=b", "--tag=*"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Fetching from Git remotes: origin
@@ -1551,7 +1532,7 @@ fn test_fetch_undo_what() {
     git::init(source_dir.root());
 
     // Clone an empty repo. The target repo is a normal `jj` repo, *not* colocated
-    let output = test_env.run_jj_in(".", ["git", "clone", "source", "target"]);
+    let output = test_env.run_jj_in(".", ["clone", "source", "target"]);
     insta::assert_snapshot!(output, @r#"
     ------- stderr -------
     Fetching into new repo in "$TEST_ENV/target"
@@ -1579,7 +1560,7 @@ fn test_fetch_undo_what() {
     let base_operation_id = work_dir.current_operation_id();
 
     // Fetch a bookmark
-    let output = work_dir.run_jj(["git", "fetch", "--branch", "b"]);
+    let output = work_dir.run_jj(["fetch", "--branch", "b"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Fetching from Git remotes: origin
@@ -1605,7 +1586,7 @@ fn test_fetch_undo_what() {
     let output = work_dir.run_jj(["op", "restore", "--what", "repo", &base_operation_id]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
-    Restored to operation: f9f128e730c0 (2001-02-03 08:05:07) add git remote origin
+    Restored to operation: acf89723cd9e (2001-02-03 08:05:07) add git remote origin
     [EOF]
     ");
     insta::assert_snapshot!(get_bookmark_output(&work_dir), @"
@@ -1637,7 +1618,7 @@ fn test_fetch_undo_what() {
     ]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
-    Restored to operation: f9f128e730c0 (2001-02-03 08:05:07) add git remote origin
+    Restored to operation: acf89723cd9e (2001-02-03 08:05:07) add git remote origin
     [EOF]
     ");
     insta::assert_snapshot!(get_bookmark_output(&work_dir), @"
@@ -1650,7 +1631,7 @@ fn test_fetch_undo_what() {
 fn test_git_fetch_remove_fetch() {
     let test_env = TestEnvironment::default();
     test_env.add_config("remotes.origin.auto-track-bookmarks = '*'");
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
     add_git_remote(&test_env, &work_dir, "origin");
 
@@ -1663,7 +1644,7 @@ fn test_git_fetch_remove_fetch() {
     [EOF]
     ");
 
-    work_dir.run_jj(["git", "fetch"]).success();
+    work_dir.run_jj(["fetch"]).success();
     insta::assert_snapshot!(get_bookmark_output(&work_dir), @"
     origin (conflicted):
       - (absent)
@@ -1673,9 +1654,7 @@ fn test_git_fetch_remove_fetch() {
     [EOF]
     ");
 
-    work_dir
-        .run_jj(["git", "remote", "remove", "origin"])
-        .success();
+    work_dir.run_jj(["remote", "remove", "origin"]).success();
     insta::assert_snapshot!(get_bookmark_output(&work_dir), @"
     origin (conflicted):
       - (absent)
@@ -1685,11 +1664,11 @@ fn test_git_fetch_remove_fetch() {
     ");
 
     work_dir
-        .run_jj(["git", "remote", "add", "origin", "../origin"])
+        .run_jj(["remote", "add", "origin", "../origin"])
         .success();
 
     // Check that origin@origin is properly recreated
-    let output = work_dir.run_jj(["git", "fetch"]);
+    let output = work_dir.run_jj(["fetch"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Fetching from Git remotes: origin
@@ -1710,7 +1689,7 @@ fn test_git_fetch_remove_fetch() {
 fn test_git_fetch_rename_fetch() {
     let test_env = TestEnvironment::default();
     test_env.add_config("remotes.origin.auto-track-bookmarks = '*'");
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
     add_git_remote(&test_env, &work_dir, "origin");
 
@@ -1723,7 +1702,7 @@ fn test_git_fetch_rename_fetch() {
     [EOF]
     ");
 
-    work_dir.run_jj(["git", "fetch"]).success();
+    work_dir.run_jj(["fetch"]).success();
     insta::assert_snapshot!(get_bookmark_output(&work_dir), @"
     origin (conflicted):
       - (absent)
@@ -1734,7 +1713,7 @@ fn test_git_fetch_rename_fetch() {
     ");
 
     work_dir
-        .run_jj(["git", "remote", "rename", "origin", "upstream"])
+        .run_jj(["remote", "rename", "origin", "upstream"])
         .success();
     insta::assert_snapshot!(get_bookmark_output(&work_dir), @"
     origin (conflicted):
@@ -1746,7 +1725,7 @@ fn test_git_fetch_rename_fetch() {
     ");
 
     // Check that jj indicates that nothing has changed
-    let output = work_dir.run_jj(["git", "fetch", "--remote", "upstream"]);
+    let output = work_dir.run_jj(["fetch", "--remote", "upstream"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Fetching from Git remotes: upstream
@@ -1763,7 +1742,7 @@ fn test_git_fetch_removed_bookmark() {
     git::init(source_dir.root());
 
     // Clone an empty repo. The target repo is a normal `jj` repo, *not* colocated
-    let output = test_env.run_jj_in(".", ["git", "clone", "source", "target"]);
+    let output = test_env.run_jj_in(".", ["clone", "source", "target"]);
     insta::assert_snapshot!(output, @r#"
     ------- stderr -------
     Fetching into new repo in "$TEST_ENV/target"
@@ -1786,7 +1765,7 @@ fn test_git_fetch_removed_bookmark() {
     "#);
 
     // Fetch all bookmarks
-    let output = target_dir.run_jj(["git", "fetch"]);
+    let output = target_dir.run_jj(["fetch"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Fetching from Git remotes: origin
@@ -1815,7 +1794,7 @@ fn test_git_fetch_removed_bookmark() {
         .success();
 
     // Fetch bookmark a1 from origin and check that a2 is still there
-    let output = target_dir.run_jj(["git", "fetch", "--branch", "a1"]);
+    let output = target_dir.run_jj(["fetch", "--branch", "a1"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Fetching from Git remotes: origin
@@ -1836,7 +1815,7 @@ fn test_git_fetch_removed_bookmark() {
     "#);
 
     // Fetch bookmarks a2 from origin, and check that it has been removed locally
-    let output = target_dir.run_jj(["git", "fetch", "--branch", "a2"]);
+    let output = target_dir.run_jj(["fetch", "--branch", "a2"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Fetching from Git remotes: origin
@@ -1865,7 +1844,7 @@ fn test_git_fetch_removed_parent_bookmark() {
     git::init(source_dir.root());
 
     // Clone an empty repo. The target repo is a normal `jj` repo, *not* colocated
-    let output = test_env.run_jj_in(".", ["git", "clone", "source", "target"]);
+    let output = test_env.run_jj_in(".", ["clone", "source", "target"]);
     insta::assert_snapshot!(output, @r#"
     ------- stderr -------
     Fetching into new repo in "$TEST_ENV/target"
@@ -1888,7 +1867,7 @@ fn test_git_fetch_removed_parent_bookmark() {
     "#);
 
     // Fetch all bookmarks
-    let output = target_dir.run_jj(["git", "fetch"]);
+    let output = target_dir.run_jj(["fetch"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Fetching from Git remotes: origin
@@ -1920,7 +1899,7 @@ fn test_git_fetch_removed_parent_bookmark() {
     // bookmarks have been removed and that others were not rebased because of
     // abandoned commits.
     let output = target_dir.run_jj([
-        "git", "fetch", "--branch", "master", "--branch", "trunk1", "--branch", "a1",
+        "fetch", "--branch", "master", "--branch", "trunk1", "--branch", "a1",
     ]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
@@ -1947,14 +1926,14 @@ fn test_git_fetch_removed_parent_bookmark() {
 #[test]
 fn test_git_fetch_remote_only_bookmark() {
     let test_env = TestEnvironment::default();
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
 
     // Create non-empty git repo to add as a remote
     let git_repo_path = test_env.env_root().join("git-repo");
     let git_repo = git::init(git_repo_path);
     work_dir
-        .run_jj(["git", "remote", "add", "origin", "../git-repo"])
+        .run_jj(["remote", "add", "origin", "../git-repo"])
         .success();
 
     // Create a commit and a bookmark in the git repo
@@ -1969,9 +1948,7 @@ fn test_git_fetch_remote_only_bookmark() {
 
     // Fetch using remotes.origin.auto-track-bookmarks = '*'
     test_env.add_config("remotes.origin.auto-track-bookmarks = '*'");
-    work_dir
-        .run_jj(["git", "fetch", "--remote=origin"])
-        .success();
+    work_dir.run_jj(["fetch", "--remote=origin"]).success();
     insta::assert_snapshot!(get_bookmark_output(&work_dir), @"
     feature1: qomsplrm ebeb70d8 message
       @origin: qomsplrm ebeb70d8 message
@@ -1988,9 +1965,7 @@ fn test_git_fetch_remote_only_bookmark() {
 
     // Fetch using remotes.origin.auto-track-bookmarks = '~*'
     test_env.add_config("remotes.origin.auto-track-bookmarks = '~*'");
-    work_dir
-        .run_jj(["git", "fetch", "--remote=origin"])
-        .success();
+    work_dir.run_jj(["fetch", "--remote=origin"]).success();
     insta::assert_snapshot!(get_log_output(&work_dir), @r#"
     @  e8849ae12c70 ""
     │ ◆  ebeb70d8c5f9 "message" feature1 feature2@origin
@@ -2011,7 +1986,7 @@ fn test_git_fetch_preserve_commits_across_repos() -> TestResult {
     let test_env = TestEnvironment::default();
     test_env.add_config("remotes.upstream.auto-track-bookmarks = '*'");
     test_env.add_config("remotes.fork.auto-track-bookmarks = '*'");
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
 
     let upstream_repo = add_git_remote(&test_env, &work_dir, "upstream");
@@ -2019,7 +1994,7 @@ fn test_git_fetch_preserve_commits_across_repos() -> TestResult {
     let fork_path = test_env.env_root().join("fork");
     let fork_repo = clone_git_remote_into(&test_env, "upstream", "fork");
     work_dir
-        .run_jj(["git", "remote", "add", "fork", "../fork"])
+        .run_jj(["remote", "add", "fork", "../fork"])
         .success();
 
     // add commit to fork remote in another branch
@@ -2027,7 +2002,7 @@ fn test_git_fetch_preserve_commits_across_repos() -> TestResult {
 
     // fetch remote bookmarks
     work_dir
-        .run_jj(["git", "fetch", "--remote=fork", "--remote=upstream"])
+        .run_jj(["fetch", "--remote=fork", "--remote=upstream"])
         .success();
     insta::assert_snapshot!(get_log_output(&work_dir), @r#"
     @  e8849ae12c70 ""
@@ -2076,7 +2051,7 @@ fn test_git_fetch_preserve_commits_across_repos() -> TestResult {
 
     // fetch again on the jj repo, first looking at fork and then at upstream
     work_dir
-        .run_jj(["git", "fetch", "--remote=fork", "--remote=upstream"])
+        .run_jj(["fetch", "--remote=fork", "--remote=upstream"])
         .success();
     insta::assert_snapshot!(get_log_output(&work_dir), @r#"
     @  e8849ae12c70 ""
@@ -2103,7 +2078,7 @@ fn test_git_fetch_remotely_rewritten() {
     let test_env = TestEnvironment::default();
 
     // Add bookmarked revision to the remote repo
-    test_env.run_jj_in(".", ["git", "init", "remote"]).success();
+    test_env.run_jj_in(".", ["init", "remote"]).success();
     let remote_dir = test_env.work_dir("remote");
     remote_dir.run_jj(["describe", "-moriginal"]).success();
     remote_dir.export_git_refs();
@@ -2114,7 +2089,7 @@ fn test_git_fetch_remotely_rewritten() {
 
     // Check out bookmarked revision
     test_env
-        .run_jj_in(".", ["git", "clone", "remote/.jj/repo/store/git", "local"])
+        .run_jj_in(".", ["clone", "remote/.jj/repo/store/git", "local"])
         .success();
     let local_dir = test_env.work_dir("local");
     local_dir.run_jj(["new", "book@origin"]).success();
@@ -2134,7 +2109,7 @@ fn test_git_fetch_remotely_rewritten() {
     remote_dir.export_git_refs();
 
     // Fetch the rewritten revisions
-    let output = local_dir.run_jj(["git", "fetch"]);
+    let output = local_dir.run_jj(["fetch"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Fetching from Git remotes: origin
@@ -2173,7 +2148,7 @@ fn test_git_fetch_remotely_rewritten() {
 
     // Undo the previous fetch and try again, which unhides abandoned revisions
     local_dir.run_jj(["op", "restore", &setup_op_id]).success();
-    let output = local_dir.run_jj(["git", "fetch"]);
+    let output = local_dir.run_jj(["fetch"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Fetching from Git remotes: origin
@@ -2218,7 +2193,7 @@ fn test_git_fetch_remotely_rewritten_no_synthetic_predecessors() {
     test_env.add_config("git.record-synthetic-predecessors = false");
 
     // Add bookmarked revision to the remote repo
-    test_env.run_jj_in(".", ["git", "init", "remote"]).success();
+    test_env.run_jj_in(".", ["init", "remote"]).success();
     let remote_dir = test_env.work_dir("remote");
     remote_dir.run_jj(["describe", "-moriginal"]).success();
     remote_dir.export_git_refs();
@@ -2229,7 +2204,7 @@ fn test_git_fetch_remotely_rewritten_no_synthetic_predecessors() {
 
     // Check out bookmarked revision
     test_env
-        .run_jj_in(".", ["git", "clone", "remote/.jj/repo/store/git", "local"])
+        .run_jj_in(".", ["clone", "remote/.jj/repo/store/git", "local"])
         .success();
     let local_dir = test_env.work_dir("local");
     local_dir.run_jj(["new", "book@origin"]).success();
@@ -2248,7 +2223,7 @@ fn test_git_fetch_remotely_rewritten_no_synthetic_predecessors() {
     remote_dir.export_git_refs();
 
     // Fetch the rewritten revision
-    let output = local_dir.run_jj(["git", "fetch"]);
+    let output = local_dir.run_jj(["fetch"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Fetching from Git remotes: origin
@@ -2288,7 +2263,7 @@ fn test_git_fetch_remotely_rewritten_descendants() {
     let test_env = TestEnvironment::default();
 
     // Add bookmarked branches to the remote repo
-    test_env.run_jj_in(".", ["git", "init", "remote"]).success();
+    test_env.run_jj_in(".", ["init", "remote"]).success();
     let remote_dir = test_env.work_dir("remote");
     remote_dir.run_jj(["describe", "-moriginal"]).success();
     remote_dir.export_git_refs();
@@ -2303,7 +2278,7 @@ fn test_git_fetch_remotely_rewritten_descendants() {
 
     // Check out the base revision
     test_env
-        .run_jj_in(".", ["git", "clone", "remote/.jj/repo/store/git", "local"])
+        .run_jj_in(".", ["clone", "remote/.jj/repo/store/git", "local"])
         .success();
     let local_dir = test_env.work_dir("local");
     local_dir
@@ -2327,7 +2302,7 @@ fn test_git_fetch_remotely_rewritten_descendants() {
     remote_dir.export_git_refs();
 
     // Fetch one of the rewritten branches
-    let output = local_dir.run_jj(["git", "fetch", "--branch=book1"]);
+    let output = local_dir.run_jj(["fetch", "--branch=book1"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Fetching from Git remotes: origin
@@ -2354,7 +2329,7 @@ fn test_git_fetch_remotely_rewritten_descendants() {
     "#);
 
     // Fetch the other branch
-    let output = local_dir.run_jj(["git", "fetch"]);
+    let output = local_dir.run_jj(["fetch"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Fetching from Git remotes: origin
@@ -2414,17 +2389,17 @@ fn test_git_fetch_tracked() {
     let tag2 = git::add_commit(&remote_repo, "refs/tags/tag2", "tag2", b"", "tag2a", &[]);
 
     // Initialize jj repo
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
 
     // Add the remote to the jj repo
     work_dir
-        .run_jj(["git", "remote", "add", "origin", "../remote"])
+        .run_jj(["remote", "add", "origin", "../remote"])
         .success();
 
     // Initially fetch only main, feature1, and tag1
     work_dir
-        .run_jj(["git", "fetch", "--branch=main|feature1", "--tag=tag1"])
+        .run_jj(["fetch", "--branch=main|feature1", "--tag=tag1"])
         .success();
 
     // Both should be tracked
@@ -2478,7 +2453,7 @@ fn test_git_fetch_tracked() {
 
     // Fetch with --tracked should only update main and tag1 (which are still
     // tracked)
-    work_dir.run_jj(["git", "fetch", "--tracked"]).success();
+    work_dir.run_jj(["fetch", "--tracked"]).success();
 
     // Main and tag1 should be updated to the new commit, but feature1 should
     // remain unchanged
@@ -2496,7 +2471,7 @@ fn test_git_fetch_tracked() {
     ");
 
     // Now fetch all branches and tags
-    work_dir.run_jj(["git", "fetch"]).success();
+    work_dir.run_jj(["fetch"]).success();
 
     // Now feature1@origin gets updated but feature1 stays at old commit
     // (untracked), feature2 appears for the first time, and main stays at its
@@ -2531,22 +2506,22 @@ fn test_git_fetch_tracked_no_tracked_bookmarks() {
     add_commit_to_branch(&remote_repo, "feature", "message");
 
     // Initialize jj repo
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
 
     // Add the remote to the jj repo
     work_dir
-        .run_jj(["git", "remote", "add", "origin", "../remote"])
+        .run_jj(["remote", "add", "origin", "../remote"])
         .success();
 
     // Initially fetch bookmarks
-    work_dir.run_jj(["git", "fetch"]).success();
+    work_dir.run_jj(["fetch"]).success();
 
     // Untrack all bookmarks
     work_dir.run_jj(["bookmark", "untrack", "*"]).success();
 
     // Fetch with --tracked should indicate nothing changed
-    let output = work_dir.run_jj(["git", "fetch", "--tracked"]);
+    let output = work_dir.run_jj(["fetch", "--tracked"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Fetching from Git remotes: origin
@@ -2575,19 +2550,19 @@ fn test_git_fetch_tracked_multiple_remotes() {
     add_commit_to_branch(&upstream_repo, "hotfix", "upstream hotfix commit");
 
     // Initialize jj repo
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
 
     // Add both remotes
     work_dir
-        .run_jj(["git", "remote", "add", "origin", "../origin"])
+        .run_jj(["remote", "add", "origin", "../origin"])
         .success();
     work_dir
-        .run_jj(["git", "remote", "add", "upstream", "../upstream"])
+        .run_jj(["remote", "add", "upstream", "../upstream"])
         .success();
 
     // Initial fetch from both remotes to set up tracking
-    work_dir.run_jj(["git", "fetch", "--all-remotes"]).success();
+    work_dir.run_jj(["fetch", "--all-remotes"]).success();
 
     // Track different branches from different remotes
     work_dir
@@ -2633,7 +2608,7 @@ fn test_git_fetch_tracked_multiple_remotes() {
 
     // Fetch only tracked branches from all remotes
     work_dir
-        .run_jj(["git", "fetch", "--tracked", "--all-remotes"])
+        .run_jj(["fetch", "--tracked", "--all-remotes"])
         .success();
 
     // Only the tracked branches should be updated (feature1 and develop)
@@ -2669,7 +2644,7 @@ fn test_git_fetch_auto_track_bookmarks() {
         ",
     );
 
-    root_dir.run_jj(["git", "init", "origin"]).success();
+    root_dir.run_jj(["init", "origin"]).success();
     let origin_dir = test_env.work_dir("origin");
     origin_dir.run_jj(["b", "c", "mine/foo"]).success();
     origin_dir.export_git_refs();
@@ -2681,7 +2656,7 @@ fn test_git_fetch_auto_track_bookmarks() {
     insta::assert_snapshot!(output, @"
     Commit ID: d7828da83253475bf10c2ae6bd3f0f84bf4604c1
     Change ID: qpvuntsmwlqtpsluzzsnyyzlmlwvmlnu
-    Bookmarks: mine/foo not-mine/foo mine/foo@git not-mine/foo@git
+    Bookmarks: mine/foo not-mine/foo
     Author   : Test User <test.user@example.com> (2001-02-03 08:05:10)
     Committer: Test User <test.user@example.com> (2001-02-03 08:05:10)
 
@@ -2690,19 +2665,13 @@ fn test_git_fetch_auto_track_bookmarks() {
     [EOF]
     ");
 
-    root_dir.run_jj(["git", "init", "repo"]).success();
+    root_dir.run_jj(["init", "repo"]).success();
     let repo_dir = test_env.work_dir("repo");
     repo_dir
-        .run_jj([
-            "git",
-            "remote",
-            "add",
-            "origin",
-            "../origin/.jj/repo/store/git",
-        ])
+        .run_jj(["remote", "add", "origin", "../origin/.jj/repo/store/git"])
         .success();
 
-    let output = repo_dir.run_jj(["git", "fetch"]);
+    let output = repo_dir.run_jj(["fetch"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
     Fetching from Git remotes: origin

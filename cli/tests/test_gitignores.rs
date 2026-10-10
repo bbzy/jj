@@ -17,15 +17,13 @@ use std::io::Write as _;
 use jj_lib::file_util::check_symlink_support;
 use jj_lib::file_util::symlink_file;
 use testutils::TestResult;
+use testutils::git;
 
 use crate::common::TestEnvironment;
 
 #[test]
 fn test_gitignores() -> TestResult {
     let test_env = TestEnvironment::default();
-    test_env
-        .run_jj_in(".", ["git", "init", "--colocate", "repo"])
-        .success();
     let work_dir = test_env.work_dir("repo");
     git::init(work_dir.root());
     work_dir.init_git_fixture().success();
@@ -73,7 +71,7 @@ fn test_gitignores() -> TestResult {
 fn test_gitignores_relative_excludes_file_path() -> TestResult {
     let test_env = TestEnvironment::default();
     let work_dir = test_env.work_dir("repo");
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
 
     let mut file = std::fs::OpenOptions::new()
         .append(true)
@@ -109,16 +107,15 @@ fn test_gitignores_symlinked_ignore_files() -> TestResult {
     }
 
     let test_env = TestEnvironment::default();
-    test_env
-        .run_jj_in(".", ["git", "init", "--colocate", "repo"])
-        .success();
     let work_dir = test_env.work_dir("repo");
+    git::init(work_dir.root());
+    work_dir.init_git_fixture().success();
 
     // Point core.excludesFile at a symlink to a file that ignores file1. Git
     // follows symlinks here, so file1 should be ignored.
     let mut file = std::fs::OpenOptions::new()
         .append(true)
-        .open(work_dir.root().join(".git").join("config"))?;
+        .open(work_dir.git_dir().join("config"))?;
     file.write_all(b"[core]\nexcludesFile=~/my-ignores\n")?;
     drop(file);
     let ignores_target_path = test_env.home_dir().join("my-ignores-target");
@@ -127,7 +124,7 @@ fn test_gitignores_symlinked_ignore_files() -> TestResult {
 
     // Make .git/info/exclude a symlink to a file that ignores file2. Git
     // follows symlinks here too, so file2 should be ignored.
-    let exclude_path = work_dir.root().join(".git").join("info").join("exclude");
+    let exclude_path = work_dir.git_dir().join("info").join("exclude");
     let exclude_target_path = test_env.env_root().join("exclude-target");
     std::fs::write(&exclude_target_path, "file2\n")?;
     std::fs::remove_file(&exclude_path)?;
@@ -164,9 +161,6 @@ fn test_gitignores_symlinked_ignore_files() -> TestResult {
 #[test]
 fn test_gitignores_ignored_file_in_target_commit() {
     let test_env = TestEnvironment::default();
-    test_env
-        .run_jj_in(".", ["git", "init", "--colocate", "repo"])
-        .success();
     let work_dir = test_env.work_dir("repo");
     git::init(work_dir.root());
     work_dir.init_git_fixture().success();

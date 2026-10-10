@@ -25,7 +25,7 @@ use crate::ui::Ui;
 
 /// Set the URL of a Git remote
 #[derive(clap::Args, Clone, Debug)]
-pub struct GitRemoteSetUrlArgs {
+pub struct RemoteSetUrlArgs {
     /// The remote's name
     #[arg(add = ArgValueCandidates::new(complete::git_remotes))]
     remote: RemoteNameBuf,
@@ -51,10 +51,10 @@ pub struct GitRemoteSetUrlArgs {
     fetch: Option<String>,
 }
 
-pub async fn cmd_git_remote_set_url(
+pub async fn cmd_remote_set_url(
     ui: &mut Ui,
     command: &CommandHelper,
-    args: &GitRemoteSetUrlArgs,
+    args: &RemoteSetUrlArgs,
 ) -> Result<(), CommandError> {
     let workspace_command = command.workspace_helper(ui).await?;
 

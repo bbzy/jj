@@ -36,9 +36,9 @@ use crate::object_id::ObjectId as _;
 use crate::ref_name::WorkspaceNameBuf;
 use crate::repo::Repo;
 use crate::repo_path::RepoPathBuf;
+use crate::simple_workspace_store::SimpleWorkspaceStore;
 use crate::workspace::DefaultWorkspaceLoaderFactory;
 use crate::workspace::WorkspaceLoaderFactory as _;
-use crate::simple_workspace_store::SimpleWorkspaceStore;
 use crate::workspace_store::WorkspaceStore as _;
 
 /// An invalid declaration or failed local submodule operation.
@@ -224,8 +224,8 @@ pub fn ensure_storage(root: &Path) -> Result<(), SubmoduleError> {
         .create(root)
         .map_err(|err| SubmoduleError(err.to_string()))?;
     let repository = fs::canonicalize(loader.repo_path())?;
-    let store =
-        SimpleWorkspaceStore::load(&repository.join("workspace_store")).map_err(|err| SubmoduleError(err.to_string()))?;
+    let store = SimpleWorkspaceStore::load(&repository.join("workspace_store"))
+        .map_err(|err| SubmoduleError(err.to_string()))?;
     let name = store
         .entries()
         .map_err(|err| SubmoduleError(err.to_string()))?
@@ -402,8 +402,8 @@ pub fn stored_repositories(repository: &Path) -> Result<Vec<PathBuf>, SubmoduleE
 }
 
 fn workspace_links(repository: &Path) -> Result<Vec<WorkspaceLink>, SubmoduleError> {
-    let store =
-        SimpleWorkspaceStore::load(&repository.join("workspace_store")).map_err(|err| SubmoduleError(err.to_string()))?;
+    let store = SimpleWorkspaceStore::load(&repository.join("workspace_store"))
+        .map_err(|err| SubmoduleError(err.to_string()))?;
     let mut links = store
         .entries()
         .map_err(|err| SubmoduleError(err.to_string()))?
@@ -867,7 +867,7 @@ pub async fn check_published(repo: &dyn Repo, retained: bool) -> Result<(), Subm
         .all_remote_bookmarks()
         .chain(repo.view().all_remote_tags())
         .filter(|(symbol, _)| symbol.remote.as_str() != "git")
-        .flat_map(|(_, reference)| reference.target.added_ids().cloned())
+        .flat_map(|(_, reference)| reference.target.adds().flatten().cloned())
         .collect();
     let mut candidates: HashSet<_> = repo.view().heads().iter().cloned().collect();
     if retained {
