@@ -1305,8 +1305,8 @@ fn test_workspaces_unpublished_operation_same_tree() {
     main_dir.run_jj(["new", "-m=B"]).success();
     let b_op_id = main_dir.current_operation_id();
     // Make the repo forget about the B operation
-    main_dir.remove_file(format!(".jj/repo/op_heads/heads/{b_op_id}"));
-    main_dir.write_file(format!(".jj/repo/op_heads/heads/{a_op_id}"), "");
+    main_dir.remove_file(format!(".kk/repo/op_heads/heads/{b_op_id}"));
+    main_dir.write_file(format!(".kk/repo/op_heads/heads/{a_op_id}"), "");
     main_dir
         .run_jj(["new", "-m=C", "--ignore-working-copy"])
         .success();
@@ -1466,7 +1466,7 @@ fn test_workspaces_forget_from_before_workspace_store() {
     test_env.run_jj_in(".", ["init", "main"]).success();
     let main_dir = test_env.work_dir("main");
 
-    main_dir.remove_dir_all(".jj/repo/workspace_store");
+    main_dir.remove_dir_all(".kk/repo/workspace_store");
 
     let output = main_dir.run_jj(["workspace", "forget"]);
     insta::assert_snapshot!(output, @"
@@ -1863,7 +1863,7 @@ fn test_workspaces_remove_refuses_main_workspace() {
     [EOF]
     [exit status: 1]
     "#);
-    assert!(test_env.env_root().join("main/.jj/repo").is_dir());
+    assert!(test_env.env_root().join("main/.kk/repo").is_dir());
 }
 
 #[test]
@@ -1890,7 +1890,7 @@ fn test_workspaces_remove_refuses_foreign_repository() {
     [EOF]
     [exit status: 1]
     "#);
-    assert!(test_env.env_root().join("secondary/.jj").is_dir());
+    assert!(test_env.env_root().join("secondary/.kk").is_dir());
 }
 
 #[test]
@@ -2097,10 +2097,10 @@ fn test_workspaces_relative_path() -> TestResult {
         .run_jj(["workspace", "add", "../secondary"])
         .success();
 
-    let repo_file = test_env.env_root().join("secondary/.jj/repo");
+    let repo_file = test_env.env_root().join("secondary/.kk/repo");
     let repo_path_bytes = std::fs::read(&repo_file)?;
     let stored_path = String::from_utf8(repo_path_bytes)?;
-    assert_eq!(stored_path, "../../main/.jj/repo");
+    assert_eq!(stored_path, "../../main/.kk/repo");
 
     let secondary_dir = test_env.work_dir("secondary");
     let output = secondary_dir.run_jj(["status"]);
@@ -2363,7 +2363,7 @@ fn test_workspaces_rename_workspace_from_before_workspace_store() {
     test_env.run_jj_in(".", ["init", "main"]).success();
     let main_dir = test_env.work_dir("main");
 
-    main_dir.remove_dir_all(".jj/repo/workspace_store");
+    main_dir.remove_dir_all(".kk/repo/workspace_store");
 
     let output = main_dir.run_jj(["workspace", "rename", "third"]);
     insta::assert_snapshot!(output, @"");

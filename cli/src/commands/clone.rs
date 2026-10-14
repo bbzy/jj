@@ -183,9 +183,11 @@ pub async fn cmd_clone(
     let canonical_wc_path = dunce::canonicalize(&wc_path)
         .map_err(|err| user_error_with_message(format!("Failed to create {wc_path_str}"), err))?;
 
+    let mut metadata_created = false;
     let clone_result: Result<_, CommandError> = async {
         let (workspace_command, config_env) =
             init_workspace(ui, command, &canonical_wc_path, WorkspaceName::DEFAULT, object_hash.into()).await?;
+        metadata_created = true;
         let remote_settings = workspace_command.settings().remote_settings()?;
         let bookmark = if let Some(expr) = &specific_bookmark_expr {
             expr.clone()
@@ -218,8 +220,8 @@ pub async fn cmd_clone(
     .await;
     if clone_result.is_err() {
         let clean_up_dirs = || -> io::Result<()> {
-            for name in [".jj"] {
-                let dir = canonical_wc_path.join(name);
+            if metadata_created {
+                let dir = canonical_wc_path.join(".kk");
                 fs::remove_dir_all(&dir).or_else(|err| match err.kind() {
                     io::ErrorKind::NotFound => Ok(()),
                     _ => Err(err),

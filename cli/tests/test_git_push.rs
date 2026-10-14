@@ -24,7 +24,7 @@ use crate::common::to_toml_value;
 fn git_repo_dir_for_jj_repo(work_dir: &TestWorkDir<'_>) -> std::path::PathBuf {
     work_dir
         .root()
-        .join(".jj")
+        .join(".kk")
         .join("repo")
         .join("store")
         .join("git")
@@ -106,7 +106,7 @@ fn test_git_push_default_remote_selection() {
     let other_remote_path = test_env
         .env_root()
         .join("origin")
-        .join(".jj")
+        .join(".kk")
         .join("repo")
         .join("store")
         .join("git");
@@ -308,7 +308,7 @@ fn test_git_push_configured_revset() {
         .detach();
     git::set_head_to_id(&origin_git, head);
     test_env
-        .run_jj_in(".", ["clone", "origin/.jj/repo/store/git", "local"])
+        .run_jj_in(".", ["clone", "origin/.kk/repo/store/git", "local"])
         .success();
     let work_dir = test_env.work_dir("local");
 
@@ -392,7 +392,7 @@ fn test_git_push_other_remote_has_bookmark() {
     let other_remote_path = test_env
         .env_root()
         .join("origin")
-        .join(".jj")
+        .join(".kk")
         .join("repo")
         .join("store")
         .join("git");
@@ -1698,7 +1698,7 @@ fn test_git_push_bookmarks_and_tags_of_same_name() {
         .success();
     origin_dir.export_git_refs();
     test_env
-        .run_jj_in(".", ["clone", "origin/.jj/repo/store/git", "local"])
+        .run_jj_in(".", ["clone", "origin/.kk/repo/store/git", "local"])
         .success();
     let work_dir = test_env.work_dir("local");
     work_dir.run_jj(["bookmark", "track", "*"]).success();
@@ -2191,7 +2191,7 @@ fn test_git_push_conflicting_bookmarks() -> TestResult {
     test_env.add_config("remotes.origin.auto-track-bookmarks = '*'");
     let git_repo = {
         let mut git_repo_path = work_dir.root().to_owned();
-        git_repo_path.extend([".jj", "repo", "store", "git"]);
+        git_repo_path.extend([".kk", "repo", "store", "git"]);
         git::open(&git_repo_path)
     };
 
@@ -2580,7 +2580,7 @@ fn test_git_push_to_remote_named_git() {
     let work_dir = test_env.work_dir("local");
     let git_repo_path = {
         let mut git_repo_path = work_dir.root().to_owned();
-        git_repo_path.extend([".jj", "repo", "store", "git"]);
+        git_repo_path.extend([".kk", "repo", "store", "git"]);
         git_repo_path
     };
     git::rename_remote(&git_repo_path, "origin", "git");
@@ -2605,7 +2605,7 @@ fn test_git_push_to_remote_with_slashes() {
     let work_dir = test_env.work_dir("local");
     let git_repo_path = {
         let mut git_repo_path = work_dir.root().to_owned();
-        git_repo_path.extend([".jj", "repo", "store", "git"]);
+        git_repo_path.extend([".kk", "repo", "store", "git"]);
         git_repo_path
     };
     git::rename_remote(&git_repo_path, "origin", "slash/origin");
@@ -3148,7 +3148,7 @@ fn test_git_push_rejected_by_remote() -> TestResult {
     let hook_path = test_env
         .env_root()
         .join("origin")
-        .join(".jj")
+        .join(".kk")
         .join("repo")
         .join("store")
         .join("git")
