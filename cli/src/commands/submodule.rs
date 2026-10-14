@@ -187,7 +187,7 @@ async fn unload(
             ))
         })?;
         let disk = submodule::child_path(parent.workspace_root(), &module.path)?;
-        if workspace_metadata_dir(&disk).map_err(user_error)?.is_dir() {
+        if workspace_metadata_dir(&disk).is_dir() {
             parent.child_workspace_helper(ui, &disk).await?;
             if submodule::has_cached_working_copy(parent.workspace_root(), &module.path)? {
                 return Err(user_error(format!(
@@ -397,15 +397,15 @@ async fn load(
         }
 
         let path = submodule::child_path(parent.workspace_root(), &module.path)?;
-        if workspace_metadata_dir(&path).map_err(user_error)?.is_dir() {
+        if workspace_metadata_dir(&path).is_dir() {
             submodule::adopt_working_copy(parent.workspace_root(), &module.path, &path)?;
         }
-        let restored = if workspace_metadata_dir(&path).map_err(user_error)?.exists() {
+        let restored = if workspace_metadata_dir(&path).exists() {
             false
         } else {
             submodule::restore_working_copy(parent.workspace_root(), &module.path)?
         };
-        if !workspace_metadata_dir(&path).map_err(user_error)?.exists() {
+        if !workspace_metadata_dir(&path).exists() {
             if path.exists() && fs::read_dir(&path)?.next().is_some() {
                 return Err(user_error(format!(
                     "Submodule directory is not empty: {}",
@@ -618,7 +618,7 @@ async fn add(
     if !value.is_absent() {
         return Err(user_error("Submodule destination is already tracked."));
     }
-    let existing = workspace_metadata_dir(&disk).map_err(user_error)?.is_dir();
+    let existing = workspace_metadata_dir(&disk).is_dir();
     let result: Result<_, CommandError> = async {
         let mut child = if existing {
             submodule::adopt_working_copy(parent.workspace_root(), &path, &disk)?;
@@ -670,7 +670,7 @@ async fn add(
         Ok(())
     }
     .await;
-    if result.is_err() && !existing && workspace_metadata_dir(&disk).map_err(user_error)?.is_dir() {
+    if result.is_err() && !existing && workspace_metadata_dir(&disk).is_dir() {
         // Only a failed newly-created clone can be removed, never an adopted repository.
         if submodule::gitlink(parent.repo().as_ref(), parent.workspace_name(), &path)
             .await?
@@ -706,7 +706,7 @@ async fn list(
             .unwrap_or_else(|| "-".into());
         let disk = submodule::child_path(parent.workspace_root(), &module.path)?;
         let state = states.modules.get(module.path.as_internal_file_string());
-        let child = if workspace_metadata_dir(&disk).map_err(user_error)?.is_dir() {
+        let child = if workspace_metadata_dir(&disk).is_dir() {
             Some(parent.child_workspace_helper_readonly(ui, &disk).await?)
         } else {
             None
@@ -829,7 +829,7 @@ async fn check_clean(
     submodule::check_published(child.repo().as_ref(), retained).await?;
     for module in select(child, &[])? {
         let disk = submodule::child_path(child.workspace_root(), &module.path)?;
-        if workspace_metadata_dir(&disk).map_err(user_error)?.is_dir() {
+        if workspace_metadata_dir(&disk).is_dir() {
             let mut nested = child.child_workspace_helper(ui, &disk).await?;
             Box::pin(check_clean(ui, &mut nested, retained)).await?;
         } else if disk.exists() && fs::read_dir(&disk)?.next().is_some() {
@@ -857,12 +857,12 @@ async fn remove(
     let mut states = SubmoduleStates::load(parent.workspace_root())?;
     for module in &modules {
         let disk = submodule::child_path(parent.workspace_root(), &module.path)?;
-        if workspace_metadata_dir(&disk).map_err(user_error)?.is_dir() {
+        if workspace_metadata_dir(&disk).is_dir() {
             submodule::adopt_working_copy(parent.workspace_root(), &module.path, &disk)?;
         }
         let cached = submodule::has_cached_working_copy(parent.workspace_root(), &module.path)?;
         let mut repositories = Vec::new();
-        if workspace_metadata_dir(&disk).map_err(user_error)?.is_dir() {
+        if workspace_metadata_dir(&disk).is_dir() {
             repositories.push(disk.clone());
         }
         if cached {
@@ -898,7 +898,7 @@ async fn remove(
                 submodule::check_published(repo.as_ref(), true).await?;
             }
         }
-        if !workspace_metadata_dir(&disk).map_err(user_error)?.is_dir()
+        if !workspace_metadata_dir(&disk).is_dir()
             && disk.exists()
             && fs::read_dir(&disk)?.next().is_some()
         {
@@ -989,7 +989,7 @@ pub(crate) fn prepare_checkout<'a>(
             }
 
             let disk = submodule::child_path(parent.workspace_root(), &path)?;
-            if !workspace_metadata_dir(&disk).map_err(user_error)?.is_dir() {
+            if !workspace_metadata_dir(&disk).is_dir() {
                 continue;
             }
 
@@ -1151,7 +1151,7 @@ pub(crate) async fn observe_submodules(
             continue;
         };
         let disk = submodule::child_path(parent.workspace_root(), &module.path)?;
-        if !workspace_metadata_dir(&disk).map_err(user_error)?.is_dir() {
+        if !workspace_metadata_dir(&disk).is_dir() {
             continue;
         }
 
