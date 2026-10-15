@@ -93,6 +93,8 @@ pub mod rewrite;
 pub use jj_git_backend::secret_backend;
 pub mod secure_config;
 pub mod settings;
+#[cfg(feature = "git")]
+pub mod shallow;
 pub use jj_core::signing;
 pub mod signing_factory;
 pub use jj_core::tree_merge;
