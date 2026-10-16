@@ -299,11 +299,7 @@ pub async fn cmd_shallow(
         .op_store()
         .gc(std::slice::from_ref(&journal.new_operation), keep_newer)
         .await?;
-    git::get_git_backend(fresh.store())?.gc_after_shallow(
-        fresh.index(),
-        fresh.view(),
-        &journal.discarded,
-    )?;
+    git::get_git_backend(fresh.store())?.gc_after_shallow(fresh.index(), &journal.discarded)?;
     let bytes_after = shallow::storage_bytes(&git_path.join("objects"))?;
     fs::remove_file(repo_path.join("shallow-journal"))?;
     writeln!(
