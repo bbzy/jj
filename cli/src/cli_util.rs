@@ -168,6 +168,7 @@ use crate::command_error::internal_error_with_message;
 use crate::command_error::print_error_sources;
 use crate::command_error::print_parse_diagnostics;
 use crate::command_error::user_error;
+use crate::command_error::user_error_with_message;
 use crate::commit_templater::CommitTemplateLanguage;
 use crate::commit_templater::CommitTemplateLanguageExtension;
 use crate::config::ConfigEnv;
@@ -339,17 +340,20 @@ impl CommandHelper {
                 .create(true)
                 .truncate(false)
                 .open(path.join("maintenance.lock"))?;
-            let workspace_prune = self
+            let workspace_maintenance = self
                 .data
                 .matches
                 .subcommand_matches("workspace")
-                .is_some_and(|matches| matches.subcommand_name() == Some("prune"));
-            let result =
-                if self.data.matches.subcommand_name() == Some("shallow") || workspace_prune {
-                    lock.try_lock()
-                } else {
-                    lock.try_lock_shared()
-                };
+                .is_some_and(|matches| {
+                    matches!(matches.subcommand_name(), Some("prune" | "repair"))
+                });
+            let result = if self.data.matches.subcommand_name() == Some("shallow")
+                || workspace_maintenance
+            {
+                lock.try_lock()
+            } else {
+                lock.try_lock_shared()
+            };
             result.map_err(|err| {
                 user_error(format!("Cannot lock repository for maintenance: {err}"))
             })?;
@@ -684,6 +688,34 @@ impl CommandHelper {
                 &self.data.working_copy_factories,
             )
             .map_err(|err| map_workspace_load_error(err, None))
+    }
+
+    /// Loads a repair target without following its possibly broken repo pointer.
+    pub(crate) fn load_workspace_for_repair(
+        &self,
+        ui: &Ui,
+        workspace_root: &Path,
+        repo_path: &Path,
+    ) -> Result<Workspace, CommandError> {
+        self.lock_repository(repo_path)?;
+        let (settings, _) =
+            self.settings_for_workspace_repository(ui, workspace_root, repo_path)?;
+        Workspace::load_for_repair(
+            &settings,
+            workspace_root,
+            repo_path,
+            &self.data.store_factories,
+            &self.data.working_copy_factories,
+        )
+        .map_err(|err| {
+            user_error_with_message(
+                format!(
+                    "Cannot load workspace metadata at '{}'.",
+                    workspace_root.display(),
+                ),
+                err,
+            )
+        })
     }
 
     /// Note that unless you have a good reason not to do so, you should always
@@ -2719,8 +2751,8 @@ impl WorkspaceReporter<'_> {
             )?;
             writeln!(
                 fmt.labeled("hint").with_heading("Hint: "),
-                "Restore to an operation that contains the workspace (e.g. `jj undo` or `jj \
-                 redo`).",
+                "Run `kk workspace repair` to register an existing workspace directory again, or \
+                 `jj undo` to undo the operation.",
             )?;
         }
 
