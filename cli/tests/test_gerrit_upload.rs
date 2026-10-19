@@ -166,7 +166,7 @@ fn test_gerrit_upload_default_revision_already_in_trunk() {
     Hint: Immutable commits are used to protect shared history.
     Hint: For more information, see:
           - https://docs.jj-vcs.dev/latest/config/#set-of-immutable-commits
-          - `jj help -k config`, "Set of immutable commits"
+          - `kk help -k config`, "Set of immutable commits"
     Hint: This operation would rewrite 1 immutable commits.
     [EOF]
     [exit status: 1]

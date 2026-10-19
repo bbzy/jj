@@ -48,7 +48,7 @@ pub struct ConfigResolutionContext<'a> {
     pub repo_path: Option<&'a Path>,
     /// Workspace path: `<workspace_root>`.
     pub workspace_path: Option<&'a Path>,
-    /// Space-separated subcommand. `jj file show ...` should result in `"file
+    /// Space-separated subcommand. `kk file show ...` should result in `"file
     /// show"`.
     pub command: Option<&'a str>,
     /// Hostname

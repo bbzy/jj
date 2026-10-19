@@ -22,7 +22,7 @@ use crate::ui::Ui;
 
 /// [DEPRECATED] Trigger a snapshot in the op log
 ///
-/// This command is deprecated; use `jj util snapshot` instead.
+/// This command is deprecated; use `kk util snapshot` instead.
 #[derive(clap::Args, Clone, Debug)]
 #[command(hide = true)]
 pub struct DebugSnapshotArgs {}
@@ -34,7 +34,7 @@ pub async fn cmd_debug_snapshot(
 ) -> Result<(), CommandError> {
     writeln!(
         ui.warning_default(),
-        "`jj debug snapshot` is deprecated; use `jj util snapshot` instead."
+        "`kk debug snapshot` is deprecated; use `kk util snapshot` instead."
     )?;
     // workspace helper will snapshot as needed
     command.workspace_helper(ui).await?;
