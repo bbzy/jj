@@ -34,6 +34,9 @@ dunce = { workspace = true }
 either = { workspace = true }
 futures = { workspace = true }
 gix = { workspace = true, optional = true }
+gix-attributes = { workspace = true }
+gix-filter = { workspace = true }
+gix-glob = { workspace = true }
 gix-ignore = { workspace = true }
 globset = { workspace = true }
 indexmap = { workspace = true }
