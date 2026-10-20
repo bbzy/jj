@@ -20,6 +20,7 @@ use std::hash::Hash as _;
 use std::hash::Hasher as _;
 use std::io;
 use std::path::Path;
+use std::path::PathBuf;
 use std::sync::Mutex;
 
 use bstr::BStr;
@@ -27,10 +28,12 @@ use bstr::BString;
 use gix::worktree::stack::state::attributes::Source;
 
 use crate::backend::TreeValue;
+use crate::eol_attributes::AttributesMatcher;
 use crate::eol_attributes::PathAttributes;
 use crate::eol_attributes::ResolvedAttributes;
 use crate::git::get_git_backend;
 use crate::matchers::EverythingMatcher;
+use crate::matchers::Matcher;
 use crate::merged_tree::MergedTree;
 use crate::object_id::ObjectId as _;
 use crate::repo_path::RepoPath;
@@ -42,16 +45,21 @@ pub(crate) struct GitAttributes {
     local: gix::attrs::Search,
     local_collection: gix::attrs::search::MetadataCollection,
     case: gix::worktree::glob::pattern::Case,
-    pub external_fingerprint: u64,
 }
 
-impl GitAttributes {
-    pub async fn new(
-        store: &Store,
-        root: &Path,
-        tree: &MergedTree,
-        source: Source,
-    ) -> io::Result<Option<Self>> {
+/// Attribute inputs outside the monitored tree, loaded before deciding to snapshot.
+pub(crate) struct GitAttributeInputs {
+    repo: gix::ThreadSafeRepository,
+    globals: gix::attrs::Search,
+    collection: gix::attrs::search::MetadataCollection,
+    local_path: PathBuf,
+    local_bytes: Vec<u8>,
+    case: gix::worktree::glob::pattern::Case,
+    pub fingerprint: u64,
+}
+
+impl GitAttributeInputs {
+    pub fn load(store: &Store, root: &Path) -> io::Result<Option<Self>> {
         let Ok(backend) = get_git_backend(store) else {
             return Ok(None);
         };
@@ -93,14 +101,36 @@ impl GitAttributes {
             Err(err) => return Err(err),
         };
         local_bytes.hash(&mut hash);
+        Ok(Some(Self {
+            repo: repo.into_sync(),
+            globals,
+            collection,
+            local_path,
+            local_bytes,
+            case,
+            fingerprint: hash.finish(),
+        }))
+    }
+
+    pub fn into_attributes(
+        self,
+        root: &Path,
+        tree: &MergedTree,
+        source: Source,
+        scope: &dyn Matcher,
+    ) -> io::Result<GitAttributes> {
+        let Self {
+            repo,
+            globals,
+            collection,
+            local_path,
+            local_bytes,
+            case,
+            fingerprint: _,
+        } = self;
+        let repo = repo.to_thread_local();
         let mut mappings = Vec::new();
-        for (path, value) in tree.entries_matching(&EverythingMatcher) {
-            if path
-                .split()
-                .is_none_or(|(_, name)| name.as_internal_str() != ".gitattributes")
-            {
-                continue;
-            }
+        for (path, value) in tree.entries_matching(&AttributesMatcher(scope)) {
             let value = value.map_err(io::Error::other)?;
             // Match Git's first-stage fallback for unmerged attribute files.
             let value = value.as_normal().or_else(|| value.adds().flatten().next());
@@ -112,7 +142,6 @@ impl GitAttributes {
             }
         }
         mappings.sort_unstable_by(|a, b| a.0.cmp(&b.0));
-        mappings.hash(&mut hash);
         let attributes = gix::worktree::stack::state::Attributes::new(
             globals,
             Some(local_path.clone()),
@@ -131,14 +160,26 @@ impl GitAttributes {
         let mut local_collection = stack.attributes_collection().clone();
         let mut local = gix::attrs::Search::default();
         local.add_patterns_buffer(&local_bytes, local_path, None, &mut local_collection, true);
-        Ok(Some(Self {
+        Ok(GitAttributes {
             repo: repo.into_sync(),
             stack: Mutex::new(stack),
             local,
             local_collection,
             case,
-            external_fingerprint: hash.finish(),
-        }))
+        })
+    }
+}
+
+impl GitAttributes {
+    pub async fn new(
+        store: &Store,
+        root: &Path,
+        tree: &MergedTree,
+        source: Source,
+    ) -> io::Result<Option<Self>> {
+        GitAttributeInputs::load(store, root)?
+            .map(|inputs| inputs.into_attributes(root, tree, source, &EverythingMatcher))
+            .transpose()
     }
 
     pub fn at_path(&self, path: &RepoPath) -> io::Result<PathAttributes> {

@@ -15,10 +15,8 @@
 //! Repository-owned attributes, independent of the object storage backend.
 
 use std::collections::BTreeMap;
-use std::collections::hash_map::DefaultHasher;
+use std::collections::HashSet;
 use std::fs;
-use std::hash::Hash as _;
-use std::hash::Hasher as _;
 use std::io;
 use std::path::Path;
 use std::path::PathBuf;
@@ -31,11 +29,40 @@ use gix_attributes::StateRef;
 use gix_filter::eol;
 
 use crate::backend::TreeValue;
-use crate::matchers::EverythingMatcher;
+use crate::matchers::Matcher;
+use crate::matchers::Visit;
+use crate::matchers::VisitDirs;
+use crate::matchers::VisitFiles;
 use crate::merged_tree::MergedTree;
 use crate::repo_path::RepoPath;
 use crate::repo_path::RepoPathBuf;
 use crate::repo_path::RepoPathComponent;
+
+/// Attributes in directories visited by the scoped operation, including ancestors.
+#[derive(Debug)]
+pub(crate) struct AttributesMatcher<'a>(pub &'a dyn Matcher);
+
+impl Matcher for AttributesMatcher<'_> {
+    fn matches(&self, file: &RepoPath) -> bool {
+        file.split().is_some_and(|(parent, name)| {
+            name.as_internal_str() == ".gitattributes" && !self.0.visit(parent).is_nothing()
+        })
+    }
+
+    fn visit(&self, dir: &RepoPath) -> Visit {
+        let dirs = match self.0.visit(dir) {
+            Visit::Nothing => return Visit::Nothing,
+            Visit::AllRecursively => VisitDirs::All,
+            Visit::Specific { dirs, .. } => dirs,
+        };
+        Visit::Specific {
+            dirs,
+            files: VisitFiles::Set(HashSet::from([RepoPathComponent::new(".gitattributes")
+                .unwrap()
+                .to_owned()])),
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct PathAttributes {
@@ -111,20 +138,17 @@ pub(crate) struct EolAttributes {
     source: AttributeSource,
     recorded: BTreeMap<RepoPathBuf, Vec<u8>>,
     directories: Mutex<BTreeMap<RepoPathBuf, Arc<DirectoryRules>>>,
-    pub fingerprint: u64,
 }
 
 impl EolAttributes {
-    pub async fn load(root: &Path, tree: &MergedTree, source: AttributeSource) -> io::Result<Self> {
+    pub async fn load(
+        root: &Path,
+        tree: &MergedTree,
+        source: AttributeSource,
+        scope: &dyn Matcher,
+    ) -> io::Result<Self> {
         let mut recorded = BTreeMap::new();
-        let mut hash = DefaultHasher::new();
-        for (path, value) in tree.entries_matching(&EverythingMatcher) {
-            if !path
-                .split()
-                .is_some_and(|(_, name)| name.as_internal_str() == ".gitattributes")
-            {
-                continue;
-            }
+        for (path, value) in tree.entries_matching(&AttributesMatcher(scope)) {
             let value = value.map_err(io::Error::other)?;
             // Preserve the existing first-added-side fallback for conflicted attributes.
             let value = value.as_normal().or_else(|| value.adds().flatten().next());
@@ -136,8 +160,6 @@ impl EolAttributes {
                     .map_err(io::Error::other)?
                     .read_to_end(&mut contents)
                     .await?;
-                path.hash(&mut hash);
-                contents.hash(&mut hash);
                 recorded.insert(path, contents);
             }
         }
@@ -146,7 +168,6 @@ impl EolAttributes {
             source,
             recorded,
             directories: Mutex::new(BTreeMap::new()),
-            fingerprint: hash.finish(),
         })
     }
 

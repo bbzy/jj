@@ -216,6 +216,14 @@ pub(crate) struct WorkingCopyConversion {
 }
 
 impl WorkingCopyConversion {
+    pub(crate) fn from_attributes(
+        store: &Store,
+        attributes: crate::git_attributes::GitAttributes,
+    ) -> io::Result<Self> {
+        let cache = Cache::from_backend(get_git_backend(store).map_err(io::Error::other)?)?;
+        Ok(Self { cache, attributes })
+    }
+
     pub(crate) async fn new(
         store: &Store,
         root: &Path,
@@ -227,8 +235,7 @@ impl WorkingCopyConversion {
         else {
             return Ok(None);
         };
-        let cache = Cache::from_backend(get_git_backend(store).map_err(io::Error::other)?)?;
-        Ok(Some(Self { cache, attributes }))
+        Ok(Some(Self::from_attributes(store, attributes)?))
     }
 
     pub(crate) fn matches(&self, path: &RepoPath) -> io::Result<bool> {
