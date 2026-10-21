@@ -639,8 +639,8 @@ fn test_op_log_configurable() {
     test_env
         .run_jj_with(|cmd| {
             cmd.args(["init", "repo"])
-                .env_remove("JJ_OP_HOSTNAME")
-                .env_remove("JJ_OP_USERNAME")
+                .env_remove("KK_OP_HOSTNAME")
+                .env_remove("KK_OP_USERNAME")
         })
         .success();
     let work_dir = test_env.work_dir("repo");
@@ -2149,9 +2149,9 @@ fn test_op_diff_divergent_change() {
     Changed commits:
     ○  + rlvkpnrz/0 c5cad9ab (divergent) 2b
        - rlvkpnrz/4 4f7a567a (hidden) (empty) (no description set)
-       diff --git a/JJ-COMMIT-DESCRIPTION b/JJ-COMMIT-DESCRIPTION
-       --- JJ-COMMIT-DESCRIPTION
-       +++ JJ-COMMIT-DESCRIPTION
+       diff --git a/KK-COMMIT-DESCRIPTION b/KK-COMMIT-DESCRIPTION
+       --- KK-COMMIT-DESCRIPTION
+       +++ KK-COMMIT-DESCRIPTION
        @@ -0,0 +1,1 @@
        +2b
        diff --git a/file b/file
@@ -2163,9 +2163,9 @@ fn test_op_diff_divergent_change() {
        +2b
     ○  + rlvkpnrz/2 f189cafa (divergent) 2a
        - rlvkpnrz/4 4f7a567a (hidden) (empty) (no description set)
-       diff --git a/JJ-COMMIT-DESCRIPTION b/JJ-COMMIT-DESCRIPTION
-       --- JJ-COMMIT-DESCRIPTION
-       +++ JJ-COMMIT-DESCRIPTION
+       diff --git a/KK-COMMIT-DESCRIPTION b/KK-COMMIT-DESCRIPTION
+       --- KK-COMMIT-DESCRIPTION
+       +++ KK-COMMIT-DESCRIPTION
        @@ -0,0 +1,1 @@
        +2a
        diff --git a/file b/file
@@ -2200,9 +2200,9 @@ fn test_op_diff_divergent_change() {
     ○  + rlvkpnrz 17d68d92 2ab
        - rlvkpnrz/1 c5cad9ab (hidden) 2b
        - rlvkpnrz/3 f189cafa (hidden) 2a
-       diff --git a/JJ-COMMIT-DESCRIPTION b/JJ-COMMIT-DESCRIPTION
-       --- JJ-COMMIT-DESCRIPTION
-       +++ JJ-COMMIT-DESCRIPTION
+       diff --git a/KK-COMMIT-DESCRIPTION b/KK-COMMIT-DESCRIPTION
+       --- KK-COMMIT-DESCRIPTION
+       +++ KK-COMMIT-DESCRIPTION
        @@ -1,1 +1,1 @@
        -2b
        +2ab
@@ -3467,7 +3467,7 @@ fn test_op_immutable_revisions() {
     │  ○  + ztnvrxlv 13887367 (empty) (no description set)
     │  │  - ztnvrxlv/0 41578768 (hidden) (empty) (no description set)
     │  ○  + wqxolloz 4ebd4aa1 (empty) single-2
-    │     Modified JJ-COMMIT-DESCRIPTION:
+    │     Modified KK-COMMIT-DESCRIPTION:
     │             1: single-2
     │     (Elided 1 newly added revisions)
     │
@@ -3757,7 +3757,7 @@ commit_summary = 'commit_id.short() ++ " " ++ description.first_line()'
     │
     │  Changed commits:
     │  ○  + 6b753f7043b4 new_base
-    │     Modified JJ-COMMIT-DESCRIPTION:
+    │     Modified KK-COMMIT-DESCRIPTION:
     │             1: new_base
     │
     │  Changed working copy default@:
@@ -3777,7 +3777,7 @@ commit_summary = 'commit_id.short() ++ " " ++ description.first_line()'
     │
     │  Changed commits:
     │  ○  + 5456f1af47ed stack 2
-    │     Modified JJ-COMMIT-DESCRIPTION:
+    │     Modified KK-COMMIT-DESCRIPTION:
     │             1: stack 2
     │
     │  Changed working copy default@:
@@ -3789,7 +3789,7 @@ commit_summary = 'commit_id.short() ++ " " ++ description.first_line()'
     │
     │  Changed commits:
     │  ○  + 0f12cf5c679b stack 1
-    │     Modified JJ-COMMIT-DESCRIPTION:
+    │     Modified KK-COMMIT-DESCRIPTION:
     │             1: stack 1
     │
     │  Changed working copy default@:
@@ -3839,7 +3839,7 @@ commit_summary = 'commit_id.short() ++ " " ++ description.first_line()'
     │
     │  Changed commits:
     │  ○  + 6b753f7043b4 new_base
-    │     Modified JJ-COMMIT-DESCRIPTION:
+    │     Modified KK-COMMIT-DESCRIPTION:
     │             1: new_base
     │
     │  Changed working copy default@:
@@ -3859,7 +3859,7 @@ commit_summary = 'commit_id.short() ++ " " ++ description.first_line()'
     │
     │  Changed commits:
     │  ○  + 5456f1af47ed stack 2
-    │     Modified JJ-COMMIT-DESCRIPTION:
+    │     Modified KK-COMMIT-DESCRIPTION:
     │             1: stack 2
     │
     │  Changed working copy default@:
@@ -3871,7 +3871,7 @@ commit_summary = 'commit_id.short() ++ " " ++ description.first_line()'
     │
     │  Changed commits:
     │  ○  + 0f12cf5c679b stack 1
-    │     Modified JJ-COMMIT-DESCRIPTION:
+    │     Modified KK-COMMIT-DESCRIPTION:
     │             1: stack 1
     │
     │  Changed working copy default@:

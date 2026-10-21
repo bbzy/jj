@@ -1677,7 +1677,7 @@ fn test_parse_conflict_mixed_header_styles() {
         ),
         None
     );
-    // Test Git-style markers are ignored inside of JJ-style conflict
+    // Test Git-style markers are ignored inside of KK-style conflict
     insta::assert_debug_snapshot!(
         parse_conflict(indoc! {b"
             line 1
@@ -1713,7 +1713,7 @@ fn test_parse_conflict_mixed_header_styles() {
     )
     "#
     );
-    // Test JJ-style markers are ignored inside of Git-style conflict
+    // Test KK-style markers are ignored inside of Git-style conflict
     insta::assert_debug_snapshot!(
         parse_conflict(indoc! {b"
             line 1

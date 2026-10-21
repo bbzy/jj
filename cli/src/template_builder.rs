@@ -1937,7 +1937,7 @@ fn builtin_timestamp_methods<'a, L: TemplateLanguage<'a> + ?Sized>()
         "local",
         |_language, _diagnostics, _build_ctx, self_property, function| {
             function.expect_no_arguments()?;
-            let tz_offset = std::env::var("JJ_TZ_OFFSET_MINS")
+            let tz_offset = std::env::var("KK_TZ_OFFSET_MINS")
                 .ok()
                 .and_then(|tz_string| tz_string.parse::<i32>().ok())
                 .unwrap_or_else(|| jiff::Zoned::now().offset().seconds() / 60);

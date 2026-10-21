@@ -609,7 +609,7 @@ impl<'a> DiffRenderer<'a> {
         matcher: &dyn Matcher,
         width: usize,
     ) -> Result<(), DiffRenderError> {
-        const DUMMY_DESCRIPTION_PATH: &str = "JJ-COMMIT-DESCRIPTION";
+        const DUMMY_DESCRIPTION_PATH: &str = "KK-COMMIT-DESCRIPTION";
         let mut formatter = formatter.labeled("diff");
         let from_description = if from_commits.is_empty() {
             Merge::resolved("")

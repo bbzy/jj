@@ -39,7 +39,7 @@ fn test_interdiff_basic() {
     // implicit --to
     let output = work_dir.run_jj(["interdiff", "--from", "left"]);
     insta::assert_snapshot!(output, @"
-    Modified JJ-COMMIT-DESCRIPTION:
+    Modified KK-COMMIT-DESCRIPTION:
        1     : add file2 left
             1: add file2 right
     Modified regular file file2:
@@ -52,7 +52,7 @@ fn test_interdiff_basic() {
     work_dir.run_jj(["new", "@-"]).success();
     let output = work_dir.run_jj(["interdiff", "--from", "left", "--to", "right"]);
     insta::assert_snapshot!(output, @"
-    Modified JJ-COMMIT-DESCRIPTION:
+    Modified KK-COMMIT-DESCRIPTION:
        1     : add file2 left
             1: add file2 right
     Modified regular file file2:
@@ -71,9 +71,9 @@ fn test_interdiff_basic() {
 
     let output = work_dir.run_jj(["interdiff", "--from", "left", "--to", "right", "--git"]);
     insta::assert_snapshot!(output, @"
-    diff --git a/JJ-COMMIT-DESCRIPTION b/JJ-COMMIT-DESCRIPTION
-    --- JJ-COMMIT-DESCRIPTION
-    +++ JJ-COMMIT-DESCRIPTION
+    diff --git a/KK-COMMIT-DESCRIPTION b/KK-COMMIT-DESCRIPTION
+    --- KK-COMMIT-DESCRIPTION
+    +++ KK-COMMIT-DESCRIPTION
     @@ -1,1 +1,1 @@
     -add file2 left
     +add file2 right
