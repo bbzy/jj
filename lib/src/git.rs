@@ -583,7 +583,7 @@ pub async fn import_some_refs(
     }
 
     // Exclude real remote tags, which should never be updated by Git.
-    let refs_to_import = diff_refs_to_import(mut_repo.view(), &git_repo, git_ref_filter)?;
+    let refs_to_import = diff_fetched_refs_to_import(mut_repo.view(), &git_repo, git_ref_filter)?;
     import_refs_inner(mut_repo, refs_to_import, options).await
 }
 
@@ -2006,6 +2006,43 @@ struct FetchedRefs {
     tag_matcher: StringMatcher,
 }
 
+/// History depth requested from a Git remote.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum GitFetchDepth {
+    /// Creates a shallow clone of the given depth.
+    Depth(NonZeroU32),
+    /// Restores the history available on the remote.
+    Unshallow,
+}
+
+/// Fetched reference selections that can be imported into a freshly loaded repo.
+pub struct GitFetchImport {
+    refs: Vec<FetchedRefs>,
+}
+
+impl GitFetchImport {
+    /// Imports the selected refs, then clears the pending selections.
+    pub async fn import_refs(
+        &mut self,
+        mut_repo: &mut MutableRepo,
+        options: &GitImportOptions,
+    ) -> Result<GitImportStats, GitImportError> {
+        let git_repo = get_git_repo(mut_repo.store())?;
+        let refs_to_import = diff_fetched_refs_to_import(mut_repo.view(), &git_repo, |kind, symbol| {
+            self.refs
+                .iter()
+                .filter(|fetched| fetched.remote == symbol.remote)
+                .any(|fetched| match kind {
+                    GitRefKind::Bookmark => fetched.bookmark_matcher.is_match(symbol.name.as_str()),
+                    GitRefKind::Tag => fetched.tag_matcher.is_match(symbol.name.as_str()),
+                })
+        })?;
+        let stats = import_refs_inner(mut_repo, refs_to_import, options).await?;
+        self.refs.clear();
+        Ok(stats)
+    }
+}
+
 /// Name patterns that will be transformed to Git refspecs.
 #[derive(Clone, Debug)]
 pub struct GitFetchRefExpression {
@@ -2321,7 +2358,7 @@ pub struct GitFetch<'a> {
     git_repo: Box<gix::Repository>,
     git_ctx: GitSubprocessContext,
     import_options: &'a GitImportOptions,
-    fetched: Vec<FetchedRefs>,
+    fetched: GitFetchImport,
 }
 
 impl<'a> GitFetch<'a> {
@@ -2338,7 +2375,7 @@ impl<'a> GitFetch<'a> {
             git_repo,
             git_ctx,
             import_options,
-            fetched: vec![],
+            fetched: GitFetchImport { refs: vec![] },
         })
     }
 
@@ -2347,13 +2384,17 @@ impl<'a> GitFetch<'a> {
     ///
     /// Keeps track of the {branch_names, remote_name} pair the refs can be
     /// subsequently imported into the `kk` repo by calling `import_refs()`.
+    ///
+    /// Unshallowing changes existing commits' parent links. The caller must
+    /// exclude concurrent repository access, reopen the store, and rebuild the
+    /// index before importing with [`Self::into_import()`].
     #[tracing::instrument(skip(self, callback))]
     pub fn fetch(
         &mut self,
         remote_name: &RemoteName,
         expr: &GitFetchRefExpression,
         callback: &mut dyn GitSubprocessCallback,
-        depth: Option<NonZeroU32>,
+        depth: Option<GitFetchDepth>,
     ) -> Result<(), GitFetchError> {
         validate_remote_name(remote_name)?;
 
@@ -2376,7 +2417,7 @@ impl<'a> GitFetch<'a> {
             .ok_or_else(|| GitSubprocessError::External("Invalid internal Git path".to_owned()))?;
         let state = crate::shallow::ShallowState::load(repo_path)
             .map_err(|err| GitSubprocessError::External(err.to_string()))?;
-        if !state.discarded.is_empty() {
+        if !state.discarded.is_empty() && depth != Some(GitFetchDepth::Unshallow) {
             return self.fetch_after_shallow(remote_name, expr, &state, callback);
         }
 
@@ -2422,7 +2463,7 @@ impl<'a> GitFetch<'a> {
             return Err(GitFetchError::RejectedUpdates(names));
         }
 
-        self.fetched.push(FetchedRefs {
+        self.fetched.refs.push(FetchedRefs {
             remote: remote_name.to_owned(),
             bookmark_matcher: expr.bookmark.to_matcher(),
             tag_matcher: expr.tag.to_matcher(),
@@ -2523,7 +2564,7 @@ impl<'a> GitFetch<'a> {
             command.args(["update-ref", "-d", &name]);
             crate::git_shallow_fetch::output(command)?;
         }
-        self.fetched.push(FetchedRefs {
+        self.fetched.refs.push(FetchedRefs {
             remote: remote.to_owned(),
             bookmark_matcher: StringExpression::union_all(bookmarks).to_matcher(),
             tag_matcher: StringExpression::union_all(tags).to_matcher(),
@@ -2553,28 +2594,14 @@ impl<'a> GitFetch<'a> {
     /// `import_refs()` was called then this will be a no-op.
     #[tracing::instrument(skip(self))]
     pub async fn import_refs(&mut self) -> Result<GitImportStats, GitImportError> {
-        tracing::debug!("import_refs");
-        let refs_to_import =
-            diff_fetched_refs_to_import(self.mut_repo.view(), &self.git_repo, |kind, symbol| {
-                match kind {
-                    GitRefKind::Bookmark => self
-                        .fetched
-                        .iter()
-                        .filter(|fetched| fetched.remote == symbol.remote)
-                        .any(|fetched| fetched.bookmark_matcher.is_match(symbol.name.as_str())),
-                    GitRefKind::Tag => self
-                        .fetched
-                        .iter()
-                        .filter(|fetched| fetched.remote == symbol.remote)
-                        .any(|fetched| fetched.tag_matcher.is_match(symbol.name.as_str())),
-                }
-            })?;
-        let import_stats =
-            import_refs_inner(self.mut_repo, refs_to_import, self.import_options).await?;
+        self.fetched
+            .import_refs(self.mut_repo, self.import_options)
+            .await
+    }
 
-        self.fetched.clear();
-
-        Ok(import_stats)
+    /// Detaches pending imports so the caller can reopen the store and index.
+    pub fn into_import(self) -> GitFetchImport {
+        self.fetched
     }
 }
 

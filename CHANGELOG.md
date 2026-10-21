@@ -16,6 +16,9 @@ and this project adheres to
 
 ### New features
 
+* `kk fetch --unshallow` restores available remote history after a shallow clone
+  or `kk shallow`, refreshing the commit graph even when remote refs do not move.
+
 ### Fixed bugs
 
 ## [0.47.1] - 2026-11-04
