@@ -14,7 +14,11 @@ members = [
     "lib",
     "lib/testutils",
     "local-util",
+    "vendor/gix-path",
 ]
+
+[patch.crates-io]
+gix-path = { path = "vendor/gix-path" }
 
 [workspace.package]
 version = "0.47.1"
