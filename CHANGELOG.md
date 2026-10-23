@@ -16,6 +16,10 @@ and this project adheres to
 
 ### New features
 
+* `kk bundle pack <REVSET> <FILE>` transfers commit graphs and LFS payloads
+  without remotes. `kk bundle apply <FILE>` restores exact commits;
+  `--onto <REVISION>` replays the graph without requiring its original parent.
+
 * `kk fetch --unshallow` restores available remote history after a shallow clone
   or `kk shallow`, refreshing the commit graph even when remote refs do not move.
 
