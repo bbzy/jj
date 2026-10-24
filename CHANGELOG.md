@@ -20,6 +20,11 @@ and this project adheres to
 
 ### New features
 
+* `kk clean [FILESETS...]` recursively deletes ignored, untracked working-copy
+  content without Git or snapshotting. `-n`/`--dry-run` previews the same selection.
+  Tracked files, ordinary untracked files, nested repositories, and submodules
+  are preserved.
+
 * `kk remote-build` runs configured builds over SSH, sharing empty sparse
   repository pools between persistent per-profile workspaces. It captures fixed
   revisions, transfers commits and LFS contents with bundles, follows submodule
