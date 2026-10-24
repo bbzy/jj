@@ -2474,7 +2474,7 @@ to the current parents may contain changes from multiple commits.
         mut tx: Transaction,
         description: impl Into<String>,
         checkout_requested: bool,
-    ) -> Result<(), CommandError> {
+    ) -> Result<CheckoutStats, CommandError> {
         let old_repo = tx.base_repo().clone();
 
         let maybe_old_wc_commit = old_repo
@@ -2556,6 +2556,7 @@ to the current parents may contain changes from multiple commits.
         // Update working copy before reporting repo changes, so that
         // potential errors while reporting changes (broken pipe, etc)
         // don't leave the working copy in a stale state.
+        let mut checkout_stats = CheckoutStats::default();
         if self.may_update_working_copy {
             if let Some(new_commit) = &maybe_new_wc_commit {
                 #[cfg(feature = "git")]
@@ -2563,7 +2564,7 @@ to the current parents may contain changes from multiple commits.
                     crate::commands::submodule::unload_before_checkout(self, checkout)?;
                 }
 
-                let stats = update_working_copy(
+                checkout_stats = update_working_copy(
                     &self.user_repo.repo,
                     &mut self.workspace,
                     maybe_old_wc_commit.as_ref(),
@@ -2574,7 +2575,7 @@ to the current parents may contain changes from multiple commits.
                     ui,
                     maybe_old_wc_commit.as_ref(),
                     new_commit,
-                    &stats,
+                    &checkout_stats,
                 )
                 .await
                 .map_err(CliEventSinkError)?;
@@ -2617,7 +2618,7 @@ to the current parents may contain changes from multiple commits.
             )
             .map_err(RunnerError::event_sink)?;
         }
-        Ok(())
+        Ok(checkout_stats)
     }
 
     /// Identifies bookmarks which are eligible to be moved automatically
@@ -3082,6 +3083,16 @@ impl WorkspaceCommandTransaction<'_> {
     }
 
     pub async fn finish(self, ui: &Ui, description: impl Into<String>) -> Result<(), CommandError> {
+        self.finish_with_checkout_stats(ui, description)
+            .await
+            .map(|_| ())
+    }
+
+    pub(crate) async fn finish_with_checkout_stats(
+        self,
+        ui: &Ui,
+        description: impl Into<String>,
+    ) -> Result<CheckoutStats, CommandError> {
         let Self {
             helper,
             mut tx,
@@ -3090,7 +3101,7 @@ impl WorkspaceCommandTransaction<'_> {
         } = self;
         if !tx.repo().has_changes() {
             writeln!(ui.status(), "Nothing changed.")?;
-            return Ok(());
+            return Ok(CheckoutStats::default());
         }
         let num_rebased = rebase_mutable_descendants(&helper.env, &helper.options, &mut tx).await?;
         if num_rebased > 0 {
@@ -3102,8 +3113,7 @@ impl WorkspaceCommandTransaction<'_> {
                 },
             )?;
         }
-        helper.finish_transaction(ui, tx, description).await?;
-        Ok(())
+        helper.finish_transaction(ui, tx, description, checkout_requested).await
     }
 
     /// Returns the wrapped [`Transaction`] for circumstances where
