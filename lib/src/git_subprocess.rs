@@ -190,6 +190,9 @@ impl GitSubprocessContext {
             Some(GitFetchDepth::Unshallow) if self.git_dir.join("shallow").is_file() => {
                 command.arg("--unshallow");
             }
+            Some(GitFetchDepth::UnshallowSince(timestamp)) => {
+                command.arg(format!("--shallow-since=@{timestamp}"));
+            }
             _ => {}
         }
         // Only the refspecs arguments should be respected
