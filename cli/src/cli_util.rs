@@ -4615,6 +4615,12 @@ impl<'a> CliRunner<'a> {
     #[must_use]
     #[instrument(skip(self))]
     pub fn run(mut self) -> u8 {
+        #[cfg(feature = "git")]
+        if let Some(code) = crate::empty_cache::run_worker_if_requested() {
+            return code;
+        }
+        #[cfg(feature = "git")]
+        crate::empty_cache::begin_command();
         // Tell crossterm to ignore NO_COLOR (we check it ourselves)
         crossterm::style::force_color_output(true);
         let config = config_from_environment(self.config_layers.drain(..));
@@ -4623,6 +4629,8 @@ impl<'a> CliRunner<'a> {
         let mut ui = Ui::with_config(config.as_ref())
             .expect("default config should be valid, env vars are stringly typed");
         let result = self.run_internal(&mut ui, config).block_on();
+        #[cfg(feature = "git")]
+        crate::empty_cache::finish_pending(&mut ui);
         let exit_code = handle_command_result(&mut ui, result);
         ui.finalize_pager();
         exit_code

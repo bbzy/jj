@@ -26,6 +26,8 @@ pub mod bisect;
 pub mod bundle;
 pub use jj_core::commit;
 pub mod commit_builder;
+#[cfg(feature = "git")]
+pub use jj_core::commit_empty_cache;
 pub mod config;
 mod config_resolver;
 pub use jj_core::conflict_labels;
