@@ -26,12 +26,12 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::process::Stdio;
+use std::sync::Arc;
 use std::sync::Mutex;
 
 use futures::AsyncRead;
 use futures::AsyncReadExt as _;
 use futures::io::AllowStdIo;
-use gix::worktree::stack::state::attributes::Source;
 use tempfile::NamedTempFile;
 
 use crate::backend::TreeValue;
@@ -50,6 +50,9 @@ use crate::merged_tree::MergedTree;
 use crate::merged_tree_builder::MergedTreeBuilder;
 use crate::object_id::ObjectId as _;
 use crate::repo::Repo;
+use crate::repo_attributes::AttributeSource;
+use crate::repo_attributes::PathAttributes;
+use crate::repo_attributes::RepositoryAttributes;
 use crate::repo_path::RepoPath;
 use crate::repo_path::RepoPathBuf;
 use crate::store::Store;
@@ -216,14 +219,14 @@ impl Cache {
 /// Shared attribute and LFS cache state for one working-copy operation.
 pub(crate) struct WorkingCopyConversion {
     pub(crate) cache: Cache,
-    pub(crate) attributes: crate::git_attributes::GitAttributes,
+    pub(crate) attributes: Arc<RepositoryAttributes>,
     manifest: Mutex<Manifest>,
 }
 
 impl WorkingCopyConversion {
     pub(crate) fn from_attributes(
         store: &Store,
-        attributes: crate::git_attributes::GitAttributes,
+        attributes: Arc<RepositoryAttributes>,
         manifest: Manifest,
     ) -> io::Result<Self> {
         let cache = Cache::from_backend(get_git_backend(store).map_err(io::Error::other)?)?;
@@ -238,13 +241,24 @@ impl WorkingCopyConversion {
         store: &Store,
         root: &Path,
         tree: &MergedTree,
-        source: Source,
+        source: AttributeSource,
     ) -> io::Result<Option<Self>> {
-        let Some(attributes) =
-            crate::git_attributes::GitAttributes::new(store, root, tree, source).await?
-        else {
+        if get_git_backend(store).is_err() {
             return Ok(None);
-        };
+        }
+        let attributes =
+            Arc::new(RepositoryAttributes::load(root, tree, source, &EverythingMatcher).await?);
+        Self::with_attributes(store, tree, attributes).await
+    }
+
+    pub(crate) async fn with_attributes(
+        store: &Store,
+        tree: &MergedTree,
+        attributes: Arc<RepositoryAttributes>,
+    ) -> io::Result<Option<Self>> {
+        if get_git_backend(store).is_err() {
+            return Ok(None);
+        }
         let manifest = Manifest::load(tree).await?;
         Ok(Some(Self::from_attributes(store, attributes, manifest)?))
     }
@@ -253,14 +267,14 @@ impl WorkingCopyConversion {
         store: &Store,
         root: &Path,
         tree: &MergedTree,
-        attributes: crate::git_attributes::GitAttributes,
+        attributes: Arc<RepositoryAttributes>,
     ) -> io::Result<Self> {
         let mut manifest = Manifest::load_worktree(root, tree).await?;
         manifest.files.extend(Manifest::load(tree).await?.files);
         manifest.reconcile(root, tree).await?;
         // Keep the recorded representation when shared rules are removed,
         // including pointers whose payloads are absent or have become small.
-        let previous = Self::new(store, root, tree, Source::IdMapping)
+        let previous = Self::new(store, root, tree, AttributeSource::Revision)
             .await?
             .expect("Git attributes require a Git backend");
         for (path, value) in tree.entries_matching(&EverythingMatcher) {
@@ -303,12 +317,22 @@ impl WorkingCopyConversion {
         self.manifest.lock().unwrap().files.contains(path)
     }
 
-    pub(crate) fn track_file(&self, path: &RepoPath, size: u64, limit: u64) -> io::Result<()> {
-        let filter = self.filter(path)?;
-        if filter == Some(true) || (filter.is_none() && size > limit) {
-            self.manifest.lock().unwrap().files.insert(path.to_owned());
+    pub(crate) fn track_file(
+        &self,
+        path: &RepoPath,
+        attributes: PathAttributes,
+        size: u64,
+        limit: u64,
+    ) -> bool {
+        if crate::lfs_manifest::is_control_file(path) {
+            return false;
         }
-        Ok(())
+        let filter = attributes.lfs;
+        let mut manifest = self.manifest.lock().unwrap();
+        if filter == Some(true) || (filter.is_none() && size > limit) {
+            manifest.files.insert(path.to_owned());
+        }
+        filter.unwrap_or_else(|| manifest.files.contains(path))
     }
 
     pub(crate) fn manifest(&self) -> Manifest {
@@ -400,7 +424,7 @@ pub async fn list_files(
     tree: &MergedTree,
 ) -> io::Result<Vec<ListEntry>> {
     get_git_backend(store).map_err(io::Error::other)?;
-    let lfs = WorkingCopyConversion::new(store, root, tree, Source::IdMapping)
+    let lfs = WorkingCopyConversion::new(store, root, tree, AttributeSource::Revision)
         .await?
         .expect("Git backend was checked above");
     let mut entries = Vec::new();
@@ -495,9 +519,10 @@ pub async fn transfer(
     let target = match operation {
         Transfer::Push => commit.id().hex(),
         Transfer::Fetch => {
-            let lfs = WorkingCopyConversion::new(repo.store(), root, &tree, Source::IdMapping)
-                .await?
-                .expect("Git backend was checked above");
+            let lfs =
+                WorkingCopyConversion::new(repo.store(), root, &tree, AttributeSource::Revision)
+                    .await?
+                    .expect("Git backend was checked above");
             let mut manifest =
                 TreeBuilder::new(repo.store().clone(), repo.store().empty_tree_id().clone());
             let mut count = 0;

@@ -27,11 +27,13 @@ use tempfile::NamedTempFile;
 
 use crate::backend::CopyId;
 use crate::backend::TreeValue;
-use crate::git_attributes::GitAttributes;
 use crate::lfs::Pointer;
+use crate::matchers::EverythingMatcher;
 use crate::merge::Merge;
 use crate::merged_tree::MergedTree;
 use crate::merged_tree_builder::MergedTreeBuilder;
+use crate::repo_attributes::AttributeSource;
+use crate::repo_attributes::RepositoryAttributes;
 use crate::repo_path::RepoPath;
 use crate::repo_path::RepoPathBuf;
 
@@ -170,7 +172,9 @@ impl Manifest {
 
     /// Keeps pointers and empty LFS files, removing paths covered by shared rules.
     pub async fn reconcile(&mut self, root: &Path, tree: &MergedTree) -> io::Result<()> {
-        let attributes = GitAttributes::repository_only(tree.store(), root, tree).await?;
+        let attributes =
+            RepositoryAttributes::load(root, tree, AttributeSource::Revision, &EverythingMatcher)
+                .await?;
         let mut retained = BTreeSet::new();
         for file in &self.files {
             if attributes.at_path(file)?.lfs.is_some() {

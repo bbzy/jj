@@ -45,7 +45,6 @@ pub mod diff_presentation;
 pub use jj_dsl::dsl_util;
 pub use jj_dsl::template_parser;
 pub mod eol;
-mod eol_attributes;
 pub mod evolution;
 pub mod extensions_map;
 pub use jj_core::files;
@@ -58,8 +57,6 @@ pub mod fmt_util;
 pub mod fsmonitor;
 #[cfg(feature = "git")]
 pub mod git;
-#[cfg(feature = "git")]
-pub(crate) mod git_attributes;
 #[cfg(feature = "git")]
 pub use jj_git_backend::git_backend;
 #[cfg(feature = "git")]
@@ -97,6 +94,7 @@ pub mod protos;
 pub use jj_core::ref_name;
 pub use jj_core::refs;
 pub mod repo;
+mod repo_attributes;
 pub use jj_core::repo_path;
 pub mod revset;
 pub mod rewrite;
