@@ -115,6 +115,7 @@ pub mod simple_backend;
 pub mod simple_op_heads_store;
 pub mod simple_op_store;
 pub mod simple_workspace_store;
+pub mod squash_range;
 pub mod ssh_signing;
 pub use jj_core::store;
 pub use jj_core::str_util;

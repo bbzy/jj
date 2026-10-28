@@ -2503,6 +2503,7 @@ to the current parents may contain changes from multiple commits.
         mut tx: Transaction,
         description: impl Into<String>,
         checkout_requested: bool,
+        require_current: bool,
     ) -> Result<CheckoutStats, CommandError> {
         let old_repo = tx.base_repo().clone();
 
@@ -2578,7 +2579,7 @@ to the current parents may contain changes from multiple commits.
 
         self.user_repo = ReadonlyUserRepo::new(
             self.options
-                .maybe_commit_transaction(tx, description)
+                .maybe_commit_transaction_checked(tx, description, require_current)
                 .await?,
         );
 
@@ -3122,6 +3123,25 @@ impl WorkspaceCommandTransaction<'_> {
         ui: &Ui,
         description: impl Into<String>,
     ) -> Result<CheckoutStats, CommandError> {
+        self.finish_with_options(ui, description, false).await
+    }
+
+    pub(crate) async fn finish_if_current(
+        self,
+        ui: &Ui,
+        description: impl Into<String>,
+    ) -> Result<(), CommandError> {
+        self.finish_with_options(ui, description, true)
+            .await
+            .map(|_| ())
+    }
+
+    async fn finish_with_options(
+        self,
+        ui: &Ui,
+        description: impl Into<String>,
+        require_current: bool,
+    ) -> Result<CheckoutStats, CommandError> {
         let Self {
             helper,
             mut tx,
@@ -3142,7 +3162,13 @@ impl WorkspaceCommandTransaction<'_> {
                 },
             )?;
         }
-        helper.finish_transaction(ui, tx, description, checkout_requested).await
+        helper
+            .finish_transaction(ui, tx, description, checkout_requested, require_current)
+            .await
+    }
+
+    pub fn request_submodule_checkout(&mut self) {
+        self.checkout_requested = true;
     }
 
     /// Returns the wrapped [`Transaction`] for circumstances where
