@@ -303,17 +303,13 @@ impl Workspace {
         .await
     }
 
-    /// Initializes a Git-backed working copy linked to permanent kk repository storage.
+    /// Initializes shared internal Git storage without registering a working copy.
     #[cfg(feature = "git")]
-    pub async fn init_internal_git_at_repository(
+    pub async fn init_internal_git_repository(
         user_settings: &UserSettings,
-        workspace_root: &Path,
         repository_path: &Path,
         object_hash: gix::hash::Kind,
-    ) -> Result<(Self, Arc<ReadonlyRepo>), WorkspaceInitError> {
-        if has_git_repository(workspace_root) {
-            return Err(WorkspaceInitError::GitWorkingDirectory);
-        }
+    ) -> Result<Arc<ReadonlyRepo>, WorkspaceInitError> {
         let initializer: &BackendInitializer = &|settings, store_path| {
             Ok(Box::new(crate::git_backend::GitBackend::init_internal(
                 settings,
@@ -321,10 +317,10 @@ impl Workspace {
                 object_hash,
             )?))
         };
-        Self::init_with_factories_at_repo(
+        fs::create_dir(repository_path).context(repository_path)?;
+        ReadonlyRepo::init(
             user_settings,
-            workspace_root,
-            Some(repository_path),
+            repository_path,
             initializer,
             signer_from_settings(user_settings)?,
             ReadonlyRepo::default_workspace_store_initializer(),
@@ -332,10 +328,13 @@ impl Workspace {
             ReadonlyRepo::default_op_heads_store_initializer(),
             ReadonlyRepo::default_index_store_initializer(),
             ReadonlyRepo::default_submodule_store_initializer(),
-            &*default_working_copy_factory(),
-            WorkspaceName::DEFAULT.to_owned(),
         )
         .await
+        .map_err(|err| match err {
+            RepoInitError::Backend(err) => WorkspaceInitError::Backend(err),
+            RepoInitError::OpHeadsStore(err) => WorkspaceInitError::OpHeadsStore(err),
+            RepoInitError::Path(err) => WorkspaceInitError::Path(err),
+        })
     }
 
     #[expect(clippy::too_many_arguments)]
