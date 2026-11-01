@@ -128,7 +128,7 @@ pub struct CloneArgs {
     object_hash: Option<ObjectHash>,
 }
 
-fn clone_destination_for_source(source: &str) -> Option<&str> {
+pub(super) fn clone_destination_for_source(source: &str) -> Option<&str> {
     let destination = source.strip_suffix(".git").unwrap_or(source);
     let destination = destination.strip_suffix('/').unwrap_or(destination);
     destination
