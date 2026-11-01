@@ -2493,6 +2493,7 @@ to the current parents may contain changes from multiple commits.
             tx,
             id_prefix_context,
             checkout_requested: false,
+            workspace_removal_expected: false,
         }
     }
 
@@ -2502,9 +2503,13 @@ to the current parents may contain changes from multiple commits.
         ui: &Ui,
         mut tx: Transaction,
         description: impl Into<String>,
-        checkout_requested: bool,
-        require_current: bool,
+        options: FinishWorkspaceTransactionOptions,
     ) -> Result<CheckoutStats, CommandError> {
+        let FinishWorkspaceTransactionOptions {
+            checkout_requested,
+            require_current,
+            workspace_removal_expected,
+        } = options;
         let old_repo = tx.base_repo().clone();
 
         let maybe_old_wc_commit = old_repo
@@ -2620,7 +2625,7 @@ to the current parents may contain changes from multiple commits.
         }
 
         self.reporter()
-            .report_repo_changes(ui, &old_repo, self.repo(), self.id_prefix_context())
+            .report_repo_changes(ui, &old_repo, self.repo(), self.id_prefix_context(), workspace_removal_expected)
             .await
             .map_err(CliEventSinkError)?;
 
@@ -2818,6 +2823,7 @@ impl WorkspaceReporter<'_> {
         old_repo: &ReadonlyRepo,
         new_repo: &ReadonlyRepo,
         id_prefix_context: &IdPrefixContext,
+        workspace_removal_expected: bool,
     ) -> Result<(), CommandError> {
         let Some(mut fmt) = ui.status_formatter() else {
             return Ok(());
@@ -2826,7 +2832,8 @@ impl WorkspaceReporter<'_> {
         let new_view = new_repo.view();
 
         let workspace_name = self.env.workspace_name();
-        if old_view.wc_commit_ids().contains_key(workspace_name)
+        if !workspace_removal_expected
+            && old_view.wc_commit_ids().contains_key(workspace_name)
             && !new_view.wc_commit_ids().contains_key(workspace_name)
         {
             writeln!(
@@ -3023,9 +3030,21 @@ pub struct WorkspaceCommandTransaction<'a> {
     /// Cache of index built against the current MutableRepo state.
     id_prefix_context: OnceCell<IdPrefixContext>,
     checkout_requested: bool,
+    workspace_removal_expected: bool,
+}
+
+struct FinishWorkspaceTransactionOptions {
+    checkout_requested: bool,
+    require_current: bool,
+    workspace_removal_expected: bool,
 }
 
 impl WorkspaceCommandTransaction<'_> {
+    /// Suppresses the missing-workspace warning for intentional removal.
+    pub(crate) fn expect_workspace_removal(&mut self) {
+        self.workspace_removal_expected = true;
+    }
+
     /// Workspace helper that may use the base repo.
     pub fn base_workspace_helper(&self) -> &WorkspaceCommandHelper {
         self.helper
@@ -3146,6 +3165,7 @@ impl WorkspaceCommandTransaction<'_> {
             helper,
             mut tx,
             checkout_requested,
+            workspace_removal_expected,
             ..
         } = self;
         if !tx.repo().has_changes() {
@@ -3163,7 +3183,16 @@ impl WorkspaceCommandTransaction<'_> {
             )?;
         }
         helper
-            .finish_transaction(ui, tx, description, checkout_requested, require_current)
+            .finish_transaction(
+                ui,
+                tx,
+                description,
+                FinishWorkspaceTransactionOptions {
+                    checkout_requested,
+                    require_current,
+                    workspace_removal_expected,
+                },
+            )
             .await
     }
 
