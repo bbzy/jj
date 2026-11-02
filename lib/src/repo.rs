@@ -112,7 +112,6 @@ use crate::settings::UserSettings;
 use crate::signing_factory::SignInitError;
 use crate::signing_factory::signer_from_settings;
 use crate::simple_workspace_store::SimpleWorkspaceStore;
-use crate::submodule_store::SubmoduleStore;
 use crate::transaction::Transaction;
 use crate::transaction::TransactionCommitError;
 
@@ -129,8 +128,6 @@ pub trait Repo {
     fn index(&self) -> &dyn Index;
 
     fn view(&self) -> &View;
-
-    fn submodule_store(&self) -> &Arc<dyn SubmoduleStore>;
 
     async fn resolve_change_id(
         &self,
@@ -194,7 +191,6 @@ impl ReadonlyRepo {
         op_store_initializer: &OpStoreInitializer<'_>,
         op_heads_store_initializer: &OpHeadsStoreInitializer<'_>,
         index_store_initializer: &IndexStoreInitializer<'_>,
-        submodule_store_initializer: &SubmoduleStoreInitializer<'_>,
     ) -> Result<Arc<Self>, RepoInitError> {
         let repo_path = dunce::canonicalize(repo_path).context(repo_path)?;
 
@@ -239,14 +235,6 @@ impl ReadonlyRepo {
         fs::write(&index_type_path, index_store.name()).context(&index_type_path)?;
         let index_store: Arc<dyn IndexStore> = Arc::from(index_store);
 
-        let submodule_store_path = repo_path.join("submodule_store");
-        fs::create_dir(&submodule_store_path).context(&submodule_store_path)?;
-        let submodule_store = submodule_store_initializer(settings, &submodule_store_path)?;
-        let submodule_store_type_path = submodule_store_path.join("type");
-        fs::write(&submodule_store_type_path, submodule_store.name())
-            .context(&submodule_store_type_path)?;
-        let submodule_store = Arc::from(submodule_store);
-
         let loader = RepoLoader::new(
             settings.clone(),
             store,
@@ -254,7 +242,6 @@ impl ReadonlyRepo {
             op_store,
             op_heads_store,
             index_store,
-            submodule_store,
         );
 
         let root_operation = loader.root_operation().await;
@@ -360,10 +347,6 @@ impl Repo for ReadonlyRepo {
         &self.view
     }
 
-    fn submodule_store(&self) -> &Arc<dyn SubmoduleStore> {
-        self.loader.submodule_store()
-    }
-
     async fn resolve_change_id_prefix(
         &self,
         prefix: &HexPrefix,
@@ -396,8 +379,6 @@ pub type OpHeadsStoreInitializer<'a> =
     + 'a;
 pub type IndexStoreInitializer<'a> =
     dyn Fn(&UserSettings, &Path) -> Result<Box<dyn IndexStore>, BackendInitError> + 'a;
-pub type SubmoduleStoreInitializer<'a> =
-    dyn Fn(&UserSettings, &Path) -> Result<Box<dyn SubmoduleStore>, BackendInitError> + 'a;
 
 type BackendFactory =
     Box<dyn Fn(&UserSettings, &Path) -> Result<Box<dyn Backend>, BackendLoadError>>;
@@ -410,8 +391,6 @@ type OpHeadsStoreFactory =
     Box<dyn Fn(&UserSettings, &Path) -> Result<Box<dyn OpHeadsStore>, BackendLoadError>>;
 type IndexStoreFactory =
     Box<dyn Fn(&UserSettings, &Path) -> Result<Box<dyn IndexStore>, BackendLoadError>>;
-type SubmoduleStoreFactory =
-    Box<dyn Fn(&UserSettings, &Path) -> Result<Box<dyn SubmoduleStore>, BackendLoadError>>;
 
 pub fn merge_factories_map<F>(base: &mut HashMap<String, F>, ext: HashMap<String, F>) {
     for (name, factory) in ext {
@@ -432,7 +411,6 @@ pub struct StoreFactories {
     op_store_factories: HashMap<String, OpStoreFactory>,
     op_heads_store_factories: HashMap<String, OpHeadsStoreFactory>,
     index_store_factories: HashMap<String, IndexStoreFactory>,
-    submodule_store_factories: HashMap<String, SubmoduleStoreFactory>,
 }
 
 #[derive(Debug, Error)]
@@ -461,7 +439,6 @@ impl StoreFactories {
             op_store_factories: HashMap::new(),
             op_heads_store_factories: HashMap::new(),
             index_store_factories: HashMap::new(),
-            submodule_store_factories: HashMap::new(),
         }
     }
 
@@ -472,7 +449,6 @@ impl StoreFactories {
             op_store_factories,
             op_heads_store_factories,
             index_store_factories,
-            submodule_store_factories,
         } = ext;
 
         merge_factories_map(&mut self.backend_factories, backend_factories);
@@ -483,10 +459,6 @@ impl StoreFactories {
         merge_factories_map(&mut self.op_store_factories, op_store_factories);
         merge_factories_map(&mut self.op_heads_store_factories, op_heads_store_factories);
         merge_factories_map(&mut self.index_store_factories, index_store_factories);
-        merge_factories_map(
-            &mut self.submodule_store_factories,
-            submodule_store_factories,
-        );
     }
 
     pub fn add_backend(&mut self, name: &str, factory: BackendFactory) {
@@ -596,28 +568,6 @@ impl StoreFactories {
             })?;
         Ok(index_store_factory(settings, store_path)?)
     }
-
-    pub fn add_submodule_store(&mut self, name: &str, factory: SubmoduleStoreFactory) {
-        self.submodule_store_factories
-            .insert(name.to_string(), factory);
-    }
-
-    pub fn load_submodule_store(
-        &self,
-        settings: &UserSettings,
-        store_path: &Path,
-    ) -> Result<Box<dyn SubmoduleStore>, StoreLoadError> {
-        let submodule_store_type = read_store_type("submodule_store", store_path.join("type"))?;
-        let submodule_store_factory = self
-            .submodule_store_factories
-            .get(&submodule_store_type)
-            .ok_or_else(|| StoreLoadError::UnsupportedType {
-                store: "submodule_store",
-                store_type: submodule_store_type.clone(),
-            })?;
-
-        Ok(submodule_store_factory(settings, store_path)?)
-    }
 }
 
 pub fn read_store_type(
@@ -676,7 +626,6 @@ pub struct RepoLoader {
     op_store: Arc<dyn OpStore>,
     op_heads_store: Arc<dyn OpHeadsStore>,
     index_store: Arc<dyn IndexStore>,
-    submodule_store: Arc<dyn SubmoduleStore>,
 }
 
 impl RepoLoader {
@@ -687,7 +636,6 @@ impl RepoLoader {
         op_store: Arc<dyn OpStore>,
         op_heads_store: Arc<dyn OpHeadsStore>,
         index_store: Arc<dyn IndexStore>,
-        submodule_store: Arc<dyn SubmoduleStore>,
     ) -> Self {
         Self {
             settings,
@@ -696,7 +644,6 @@ impl RepoLoader {
             op_store,
             op_heads_store,
             index_store,
-            submodule_store,
         }
     }
 
@@ -729,9 +676,6 @@ impl RepoLoader {
             Arc::from(store_factories.load_op_heads_store(settings, &repo_path.join("op_heads"))?);
         let index_store =
             Arc::from(store_factories.load_index_store(settings, &repo_path.join("index"))?);
-        let submodule_store = Arc::from(
-            store_factories.load_submodule_store(settings, &repo_path.join("submodule_store"))?,
-        );
         Ok(Self::new(
             settings.clone(),
             store,
@@ -739,7 +683,6 @@ impl RepoLoader {
             op_store,
             op_heads_store,
             index_store,
-            submodule_store,
         ))
     }
 
@@ -765,10 +708,6 @@ impl RepoLoader {
 
     pub fn op_heads_store(&self) -> &Arc<dyn OpHeadsStore> {
         &self.op_heads_store
-    }
-
-    pub fn submodule_store(&self) -> &Arc<dyn SubmoduleStore> {
-        &self.submodule_store
     }
 
     pub async fn load_at_head(
@@ -2212,10 +2151,6 @@ impl Repo for MutableRepo {
 
     fn view(&self) -> &View {
         &self.view
-    }
-
-    fn submodule_store(&self) -> &Arc<dyn SubmoduleStore> {
-        self.base_repo.submodule_store()
     }
 
     async fn resolve_change_id_prefix(

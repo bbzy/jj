@@ -457,7 +457,6 @@ async fn initialize(
         ReadonlyRepo::default_op_store_initializer(),
         ReadonlyRepo::default_op_heads_store_initializer(),
         ReadonlyRepo::default_index_store_initializer(),
-        ReadonlyRepo::default_submodule_store_initializer(),
     )
     .await
     .map_err(wrap)?;

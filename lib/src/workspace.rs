@@ -39,7 +39,6 @@ use thiserror::Error;
 use crate::default_backend_factories::default_index_store_initializer;
 use crate::default_backend_factories::default_op_heads_store_initializer;
 use crate::default_backend_factories::default_op_store_initializer;
-use crate::default_backend_factories::default_submodule_store_initializer;
 use crate::default_backend_factories::default_working_copy_factory;
 use crate::default_backend_factories::default_workspace_store_initializer;
 use crate::op_heads_store::OpHeadsStoreError;
@@ -55,7 +54,6 @@ use crate::repo::RepoLoader;
 use crate::repo::RepoLoaderError;
 use crate::repo::StoreFactories;
 use crate::repo::StoreLoadError;
-use crate::repo::SubmoduleStoreInitializer;
 use crate::repo::WorkspaceStoreInitializer;
 use crate::repo::read_store_type;
 use crate::settings::UserSettings;
@@ -327,7 +325,6 @@ impl Workspace {
             ReadonlyRepo::default_op_store_initializer(),
             ReadonlyRepo::default_op_heads_store_initializer(),
             ReadonlyRepo::default_index_store_initializer(),
-            ReadonlyRepo::default_submodule_store_initializer(),
         )
         .await
         .map_err(|err| match err {
@@ -348,7 +345,6 @@ impl Workspace {
         op_store_initializer: &OpStoreInitializer<'_>,
         op_heads_store_initializer: &OpHeadsStoreInitializer<'_>,
         index_store_initializer: &IndexStoreInitializer<'_>,
-        submodule_store_initializer: &SubmoduleStoreInitializer<'_>,
         working_copy_factory: &dyn WorkingCopyFactory,
     ) -> Result<(Self, Arc<ReadonlyRepo>), WorkspaceInitError> {
         Self::init_with_factories_at_repo(
@@ -361,7 +357,6 @@ impl Workspace {
             op_store_initializer,
             op_heads_store_initializer,
             index_store_initializer,
-            submodule_store_initializer,
             working_copy_factory,
             workspace_name,
         )
@@ -379,7 +374,6 @@ impl Workspace {
         op_store_initializer: &OpStoreInitializer<'_>,
         op_heads_store_initializer: &OpHeadsStoreInitializer<'_>,
         index_store_initializer: &IndexStoreInitializer<'_>,
-        submodule_store_initializer: &SubmoduleStoreInitializer<'_>,
         working_copy_factory: &dyn WorkingCopyFactory,
         workspace_name: WorkspaceNameBuf,
     ) -> Result<(Self, Arc<ReadonlyRepo>), WorkspaceInitError> {
@@ -400,7 +394,6 @@ impl Workspace {
                 op_store_initializer,
                 op_heads_store_initializer,
                 index_store_initializer,
-                submodule_store_initializer,
             )
             .await
             .map_err(|repo_init_err| match repo_init_err {
@@ -467,7 +460,6 @@ impl Workspace {
             default_op_store_initializer(),
             default_op_heads_store_initializer(),
             default_index_store_initializer(),
-            default_submodule_store_initializer(),
             &*default_working_copy_factory(),
         )
         .await

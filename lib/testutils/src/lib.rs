@@ -66,7 +66,6 @@ use jj_lib::default_backend_factories::default_backend_factories;
 use jj_lib::default_backend_factories::default_index_store_initializer;
 use jj_lib::default_backend_factories::default_op_heads_store_initializer;
 use jj_lib::default_backend_factories::default_op_store_initializer;
-use jj_lib::default_backend_factories::default_submodule_store_initializer;
 use jj_lib::default_backend_factories::default_working_copy_factories;
 use jj_lib::default_backend_factories::default_workspace_loader_factory;
 use jj_lib::default_backend_factories::default_workspace_store_initializer;
@@ -351,7 +350,6 @@ impl TestRepo {
             default_op_store_initializer(),
             default_op_heads_store_initializer(),
             default_index_store_initializer(),
-            default_submodule_store_initializer(),
         )
         .block_on()
         .unwrap();

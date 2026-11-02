@@ -1387,7 +1387,6 @@ impl GitRepoData {
             default_op_store_initializer(),
             default_op_heads_store_initializer(),
             default_index_store_initializer(),
-            default_submodule_store_initializer(),
         )
         .block_on()
         .unwrap();
@@ -1489,7 +1488,6 @@ fn test_init() -> TestResult {
         default_op_store_initializer(),
         default_op_heads_store_initializer(),
         default_index_store_initializer(),
-        default_submodule_store_initializer(),
     )
     .block_on()?;
     // The refs were *not* imported -- it's the caller's responsibility to import
@@ -2607,7 +2605,6 @@ fn set_up_push_repos(settings: &UserSettings, temp_dir: &TempDir) -> PushTestSet
         default_op_store_initializer(),
         default_op_heads_store_initializer(),
         default_index_store_initializer(),
-        default_submodule_store_initializer(),
     )
     .block_on()
     .unwrap();

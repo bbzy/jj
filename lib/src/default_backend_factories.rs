@@ -17,14 +17,12 @@
 
 use jj_default_index::DefaultIndexStore;
 
-use crate::default_submodule_store::DefaultSubmoduleStore;
 use crate::local_working_copy::LocalWorkingCopy;
 use crate::local_working_copy::LocalWorkingCopyFactory;
 use crate::repo::IndexStoreInitializer;
 use crate::repo::OpHeadsStoreInitializer;
 use crate::repo::OpStoreInitializer;
 use crate::repo::StoreFactories;
-use crate::repo::SubmoduleStoreInitializer;
 use crate::repo::WorkspaceStoreInitializer;
 use crate::simple_backend::SimpleBackend;
 use crate::simple_op_heads_store::SimpleOpHeadsStore;
@@ -96,12 +94,6 @@ pub fn default_backend_factories() -> StoreFactories {
         Box::new(|_settings, store_path| Ok(Box::new(DefaultIndexStore::load(store_path)))),
     );
 
-    // SubmoduleStores
-    factories.add_submodule_store(
-        DefaultSubmoduleStore::NAME,
-        Box::new(|_settings, store_path| Ok(Box::new(DefaultSubmoduleStore::load(store_path)))),
-    );
-
     factories
 }
 
@@ -125,11 +117,6 @@ pub fn default_op_heads_store_initializer() -> &'static OpHeadsStoreInitializer<
 /// Returns the initializer for the default index store.
 pub fn default_index_store_initializer() -> &'static IndexStoreInitializer<'static> {
     &|_settings, store_path| Ok(Box::new(DefaultIndexStore::init(store_path)?))
-}
-
-/// Returns the initializer for the default submodule store.
-pub fn default_submodule_store_initializer() -> &'static SubmoduleStoreInitializer<'static> {
-    &|_settings, store_path| Ok(Box::new(DefaultSubmoduleStore::init(store_path)))
 }
 
 /// Returns default working copy factories.

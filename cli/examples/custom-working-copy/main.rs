@@ -28,7 +28,6 @@ use jj_lib::commit::Commit;
 use jj_lib::default_backend_factories::default_index_store_initializer;
 use jj_lib::default_backend_factories::default_op_heads_store_initializer;
 use jj_lib::default_backend_factories::default_op_store_initializer;
-use jj_lib::default_backend_factories::default_submodule_store_initializer;
 use jj_lib::default_backend_factories::default_workspace_store_initializer;
 use jj_lib::git_backend::GitBackend;
 use jj_lib::local_working_copy::LocalWorkingCopy;
@@ -91,7 +90,6 @@ async fn run_custom_command(
                 &default_op_store_initializer(),
                 &default_op_heads_store_initializer(),
                 &default_index_store_initializer(),
-                &default_submodule_store_initializer(),
                 &ConflictsWorkingCopyFactory {},
             )
             .await?;
