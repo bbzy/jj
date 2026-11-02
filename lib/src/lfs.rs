@@ -64,9 +64,11 @@ const VERSION: &str = "https://git-lfs.github.com/spec/v1";
 
 pub use jj_core::lfs_pointer::Pointer;
 
+mod gc;
 mod push;
 mod push_context;
 pub(crate) use jj_git_backend::lfs_state as state;
+pub use gc::RetainedObjects;
 pub use push::PushObjects;
 pub use push::PushScanner;
 
