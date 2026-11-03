@@ -47,7 +47,7 @@ and this project adheres to
   Tracked files, ordinary untracked files, nested repositories, and submodules
   are preserved.
 
-* `kk remote-build` runs configured builds over SSH, sharing empty sparse
+* `kk rbuild` runs configured builds over SSH, sharing empty sparse
   repository pools between persistent per-profile workspaces. It captures fixed
   revisions, transfers commits and LFS contents with bundles, follows submodule
   pins, and supports logs, status, verified downloads, and local postprocessing.
