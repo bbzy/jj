@@ -15,6 +15,7 @@
 //! Local Git LFS conversions. Stored Git blobs always remain pointers.
 
 use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::collections::HashSet;
 use std::fs;
 use std::fs::File;
@@ -283,31 +284,31 @@ impl WorkingCopyConversion {
         manifest.reconcile(root, tree).await?;
         // Keep the recorded representation when shared rules are removed,
         // including pointers whose payloads are absent or have become small.
+        let empty = BTreeSet::new();
+        if let Some(paths) = state::policy_paths(tree, b"preserved", &empty)? {
+            manifest.files.extend(paths);
+            return Self::from_attributes(store, attributes, manifest);
+        }
         let previous = Self::new(store, root, tree, AttributeSource::Revision)
             .await?
             .expect("Git attributes require a Git backend");
-        for (path, value) in tree.entries_matching(&EverythingMatcher) {
-            let value = value.map_err(io::Error::other)?;
+        let mut preserved = BTreeSet::new();
+        for path in state::candidates(tree)?.into_keys() {
             if !previous.matches(&path)? {
                 continue;
             }
+            let value = tree.path_value(&path).await.map_err(io::Error::other)?;
             for value in value.adds().flatten() {
-                if let TreeValue::File { id, .. } = value {
-                    let mut bytes = Vec::new();
-                    store
-                        .read_file(&path, id)
-                        .await
-                        .map_err(io::Error::other)?
-                        .take(POINTER_LIMIT)
-                        .read_to_end(&mut bytes)
-                        .await?;
-                    if bytes.is_empty() || Pointer::parse(&bytes).is_some() {
-                        manifest.files.insert(path.clone());
-                        break;
-                    }
+                if let TreeValue::File { id, .. } = value
+                    && state::small_contents(store, id)?.is_some()
+                {
+                    preserved.insert(path.clone());
+                    break;
                 }
             }
         }
+        state::remember_policy(tree, b"preserved", &empty, &preserved)?;
+        manifest.files.extend(preserved);
         Self::from_attributes(store, attributes, manifest)
     }
 
@@ -497,12 +498,15 @@ pub enum Transfer<'a> {
 /// Uses the same blob-based scope as git-lfs push, stopping at shallow boundaries
 /// and never following gitlinks. Large blobs are skipped without reading contents.
 pub fn has_push_objects(repo: &dyn Repo, commit: &Commit) -> io::Result<bool> {
+    if commit.id() == repo.store().root_commit_id() {
+        return Ok(false);
+    }
     let backend = get_git_backend(repo.store()).map_err(io::Error::other)?;
     if let Some(value) = state::get(backend, commit.id().as_bytes()) {
         return Ok(value);
     }
-    let value = PushScanner::load(repo)?.scan(commit)?.is_needed();
-    state::put(backend, commit.id().as_bytes(), value);
+    let value = state::discover(backend, commit.id().as_bytes())?;
+    state::flush(backend);
     Ok(value)
 }
 

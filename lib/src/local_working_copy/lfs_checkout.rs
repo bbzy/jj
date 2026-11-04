@@ -8,7 +8,6 @@ use std::fs::Metadata;
 use std::io;
 use std::sync::Arc;
 
-use futures::AsyncReadExt as _;
 use tempfile::NamedTempFile;
 
 use super::ExecBit;
@@ -110,8 +109,13 @@ impl TreeState {
                 err: err.into(),
             })?
             .expect("Git backend was checked above");
-            for (path, value) in self.tree.entries_matching(&candidates) {
-                let value = value?;
+            let paths =
+                crate::lfs::state::candidates(&self.tree).map_err(|err| CheckoutError::Other {
+                    message: "Failed to read LFS directory state".to_owned(),
+                    err: err.into(),
+                })?;
+            for path in paths.into_keys().filter(|path| candidates.matches(path)) {
+                let value = self.tree.path_value(&path).await?;
                 let Some(TreeValue::File { id, .. }) = value.as_normal() else {
                     continue;
                 };
@@ -121,17 +125,12 @@ impl TreeState {
                 })? {
                     continue;
                 }
-                let mut bytes = Vec::new();
-                self.store
-                    .read_file(&path, id)
-                    .await?
-                    .take(1024)
-                    .read_to_end(&mut bytes)
-                    .await
+                let bytes = crate::lfs::state::small_contents(&self.store, id)
                     .map_err(|err| CheckoutError::Other {
                         message: "Failed to read an LFS pointer".to_owned(),
                         err: err.into(),
-                    })?;
+                    })?
+                    .unwrap_or_default();
                 if Pointer::parse(&bytes).is_some() {
                     discovered.insert(path, bytes);
                 }

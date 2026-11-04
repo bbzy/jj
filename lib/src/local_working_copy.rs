@@ -1368,6 +1368,10 @@ impl TreeState {
                 source,
             }
         })?;
+        #[cfg(feature = "git")]
+        if let Ok(backend) = crate::git::get_git_backend(&self.store) {
+            crate::lfs::state::flush(backend);
+        }
         Ok(())
     }
 
@@ -1451,13 +1455,17 @@ impl TreeState {
             let result = async {
                 let mut changed = false;
                 if self.pending_lfs_checkout.is_none() {
-                    let candidates = FilesMatcher::new(self.file_states.all().iter().filter_map(
-                        |(path, state)| {
-                            (state.size <= 1024
-                                && matches!(state.file_type, FileType::Normal { .. }))
-                            .then_some(path)
-                        },
-                    ));
+                    let paths = if crate::git::get_git_backend(&self.store).is_ok() {
+                        crate::lfs::state::candidates(&self.tree).map_err(|err| {
+                            CheckoutError::Other {
+                                message: "Failed to read LFS directory state".to_owned(),
+                                err: err.into(),
+                            }
+                        })?
+                    } else {
+                        Default::default()
+                    };
+                    let candidates = FilesMatcher::new(paths.into_keys());
                     changed |= self.refresh_pending_lfs(&candidates).await?;
                 }
                 // Shared caches can change without a working-copy notification.
@@ -3213,10 +3221,6 @@ impl TreeState {
 
         self.file_states
             .merge_in(changed_file_states, &deleted_files);
-        #[cfg(feature = "git")]
-        {
-            self.pending_lfs_checkout = None;
-        }
         Ok(stats)
     }
 
