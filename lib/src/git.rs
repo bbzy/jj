@@ -2361,6 +2361,7 @@ pub struct GitFetch<'a> {
     git_ctx: GitSubprocessContext,
     import_options: &'a GitImportOptions,
     fetched: GitFetchImport,
+    advertised_bookmarks: HashSet<(RemoteNameBuf, String)>,
 }
 
 impl<'a> GitFetch<'a> {
@@ -2378,7 +2379,14 @@ impl<'a> GitFetch<'a> {
             git_ctx,
             import_options,
             fetched: GitFetchImport { refs: vec![] },
+            advertised_bookmarks: HashSet::new(),
         })
+    }
+
+    /// Branches advertised during protected dependency inspection, including
+    /// targets skipped before their snapshots could be fetched.
+    pub fn advertised_bookmarks(&self) -> &HashSet<(RemoteNameBuf, String)> {
+        &self.advertised_bookmarks
     }
 
     /// Perform a `git fetch` on the local git repo, updating the
@@ -2493,6 +2501,11 @@ impl<'a> GitFetch<'a> {
             state,
             callback,
         )?;
+        self.advertised_bookmarks
+            .extend(inspection.advertised.iter().filter_map(|name| {
+                name.strip_prefix("refs/heads/")
+                    .map(|name| (remote.to_owned(), name.to_owned()))
+            }));
         let mut bookmarks = Vec::new();
         let mut tags = Vec::new();
         let mut refspecs = Vec::new();
