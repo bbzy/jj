@@ -86,7 +86,7 @@ nix = { workspace = true, features = [ "fs" ] }
 [features]
 default = ["git"]
 git = ["dep:gix", "dep:jj-git-backend", "dep:gix-pack"]
-git-network = ["git", "gix/blocking-http-transport-curl"]
+git-network = ["git", "gix/blocking-http-transport-curl-rustls"]
 watchman = ["dep:watchman_client", "dep:tokio"]
 testing = ["git", "jj-default-index/testing", "jj-git-backend/testing"]
 

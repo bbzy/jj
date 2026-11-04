@@ -359,7 +359,16 @@ impl CommandHelper {
                         Some("apply" | "sync-receive" | "sync-from")
                     )
                 })
-                || self.data.matches.subcommand_name() == Some("rbuild");
+                || self.data.matches.subcommand_name() == Some("rbuild")
+                || self
+                    .data
+                    .matches
+                    .subcommand_matches("fetch")
+                    .is_some_and(|matches| {
+                        matches.get_flag("snapshot")
+                            || matches.get_one::<u32>("depth").is_some()
+                            || matches.get_many::<String>("commits").is_some()
+                    });
         let mut locks = self.data.repository_locks.borrow_mut();
         if !locks.contains_key(&path) {
             let lock = std::fs::OpenOptions::new()
@@ -412,8 +421,8 @@ impl CommandHelper {
         }
         if path.join("bundle-import-journal").exists() && !snapshot_import {
             return Err(user_error(
-                "Interrupted snapshot import; retry bundle sync-to, bundle sync-from, bundle apply, \
-                 or rbuild to resume",
+                "Interrupted snapshot import; retry bundle sync-to, bundle sync-from, bundle \
+                 apply, or rbuild to resume",
             ));
         }
         Ok(())
@@ -1740,7 +1749,8 @@ impl WorkspaceCommandHelper {
         self.user_repo = ReadonlyUserRepo::new(repo);
         if stats.skipped_files != 0 {
             return Err(user_error(
-                "Submodule checkout was blocked by existing files. Resolve them and retry the checkout.",
+                "Submodule checkout was blocked by existing files. Resolve them and retry the \
+                 checkout.",
             ));
         }
         Ok(())
@@ -2263,10 +2273,14 @@ to the current parents may contain changes from multiple commits.
         to_rewrite_expr: &Arc<ResolvedRevsetExpression>,
     ) -> Result<(), CommandError> {
         let repo = self.repo().as_ref();
-        let immutable_expr = self
-            .env
-            .base
-            .resolve_immutable_expression(repo, self.options.ignore_immutable)?;
+        let mut selected = to_rewrite_expr.clone().evaluate(repo)?.stream();
+        while let Some(id) = selected.try_next().await? {
+            repo.store()
+                .get_commit_async(&id)
+                .await?
+                .require_complete_parents()?;
+        }
+        let immutable_expr = self.env.base.resolve_immutable_expression(repo, self.options.ignore_immutable)?;
         let Some(commit_id) = immutable_expr
             .intersection(to_rewrite_expr)
             .evaluate(repo)?
@@ -2348,8 +2362,11 @@ to the current parents may contain changes from multiple commits.
                 .path_value(&observation.path)
                 .await
                 ?;
-            if matches!(value.as_normal(), Some(TreeValue::GitSubmodule(id)) if *id == observation.expected)
-            {
+            let is_expected = matches!(
+                value.as_normal(),
+                Some(TreeValue::GitSubmodule(id)) if *id == observation.expected
+            );
+            if is_expected {
                 if let Some(state) = submodule_states
                     .modules
                     .get_mut(observation.path.as_internal_file_string())
