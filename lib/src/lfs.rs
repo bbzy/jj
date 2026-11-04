@@ -357,7 +357,7 @@ impl WorkingCopyConversion {
         eol: Option<&crate::eol::EolRules>,
         fallback: &crate::eol::TargetEolStrategy,
     ) -> io::Result<MergedTree> {
-        let mut builder = MergedTreeBuilder::new(tree.clone());
+        let mut builder = None;
         for path in &self.manifest().files {
             if self.filter(path)? != Some(false) {
                 continue;
@@ -404,10 +404,16 @@ impl WorkingCopyConversion {
             }
             let restored = Merge::from_vec(restored);
             if restored != values {
-                builder.set_or_remove(path.clone(), restored);
+                builder
+                    .get_or_insert_with(|| MergedTreeBuilder::new(tree.clone()))
+                    .set_or_remove(path.clone(), restored);
             }
         }
-        builder.write_tree().await.map_err(io::Error::other)
+
+        match builder {
+            Some(builder) => builder.write_tree().await.map_err(io::Error::other),
+            None => Ok(tree.clone()),
+        }
     }
 }
 
@@ -698,8 +704,90 @@ mod tests {
     use pollster::FutureExt as _;
 
     use super::*;
+    use crate::backend::CopyId;
+    use crate::config::StackedConfig;
+    use crate::eol::CheckoutEol;
+    use crate::eol::EolConversionMode;
+    use crate::eol::TargetEolStrategy;
+    use crate::settings::UserSettings;
+    use crate::tree_merge::MergeOptions;
 
     const ABC_OID: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+
+    #[test]
+    fn unchanged_lfs_updates_preserve_unrelated_merge() -> crate::tests::TestResult {
+        for has_manifest in [false, true] {
+            let root = crate::tests::new_temp_dir();
+            let settings =
+                UserSettings::from_config_and_home_dir(StackedConfig::with_defaults(), None)?;
+            let backend_path = root.path().join("store");
+            fs::create_dir(&backend_path)?;
+            let store = Store::new(
+                Box::new(GitBackend::init_internal(
+                    &settings,
+                    &backend_path,
+                    gix::hash::Kind::Sha1,
+                )?),
+                crate::signing_factory::signer_from_settings(&settings)?,
+                MergeOptions::from_settings(&settings)?,
+            );
+            let mut manifest = Manifest::default();
+            if has_manifest {
+                manifest
+                    .files
+                    .insert(RepoPathBuf::from_internal_string("asset.bin")?);
+            }
+            let encoded = manifest.encode()?;
+            let file_path = RepoPath::from_internal_string("file")?;
+            let make_tree = |contents: &str| -> crate::backend::BackendResult<MergedTree> {
+                let mut builder = TreeBuilder::new(store.clone(), store.empty_tree_id().clone());
+                let mut entries = vec![(file_path, contents.as_bytes())];
+                if let Some(bytes) = &encoded {
+                    entries.push((crate::lfs_manifest::path(), bytes));
+                }
+                for (path, mut bytes) in entries {
+                    let id = store.write_file(path, &mut bytes).block_on()?;
+                    builder.set(
+                        path.to_owned(),
+                        TreeValue::File {
+                            id,
+                            executable: false,
+                            copy_id: CopyId::placeholder(),
+                        },
+                    );
+                }
+                Ok(MergedTree::resolved(
+                    store.clone(),
+                    builder.write_tree().block_on()?,
+                ))
+            };
+            let tree = MergedTree::merge_no_resolve(Merge::from_removes_adds(
+                vec![(make_tree("a\nb\nc\n")?, "base".to_owned())],
+                vec![
+                    (make_tree("A\nb\nc\n")?, "left".to_owned()),
+                    (make_tree("a\nb\nC\n")?, "right".to_owned()),
+                ],
+            ));
+            // This merge can resolve, but an unchanged LFS operation must leave
+            // unrelated tree values and their conflict labels alone.
+            assert!(tree.clone().resolve().block_on()?.tree_ids().is_resolved());
+            let conversion =
+                WorkingCopyConversion::new(&store, root.path(), &tree, AttributeSource::Revision)
+                    .block_on()?
+                    .unwrap();
+            let restored = conversion
+                .restore_ordinary_files(
+                    &tree,
+                    None,
+                    &TargetEolStrategy::new(EolConversionMode::None, CheckoutEol::Lf),
+                )
+                .block_on()?;
+            assert_eq!(restored.tree_ids_and_labels(), tree.tree_ids_and_labels());
+            let written = manifest.write_tree(&tree).block_on()?;
+            assert_eq!(written.tree_ids_and_labels(), tree.tree_ids_and_labels());
+        }
+        Ok(())
+    }
 
     #[test]
     fn pointer_validation_and_extensions() {
