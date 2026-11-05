@@ -58,6 +58,10 @@ use jj_git_backend::git_backend::GitBackend;
 use jj_lib::commit_builder::CommitBuilder;
 use jj_lib::config::ConfigLayer;
 use jj_lib::config::ConfigSource;
+use jj_lib::default_backend_factories::default_index_store_initializer;
+use jj_lib::default_backend_factories::default_op_heads_store_initializer;
+use jj_lib::default_backend_factories::default_op_store_initializer;
+use jj_lib::default_backend_factories::default_workspace_store_initializer;
 use jj_lib::git;
 use jj_lib::git::GitFetch;
 use jj_lib::git::GitFetchError;
@@ -83,12 +87,11 @@ use jj_lib::repo::ReadonlyRepo;
 use jj_lib::repo::Repo as _;
 use jj_lib::settings::UserSettings;
 use jj_lib::signing_factory::signer_from_settings;
-use jj_lib::str_util::StringExpression;
-use jj_lib::str_util::StringMatcher;
 use maplit::btreemap;
 use maplit::hashset;
 use pollster::FutureExt as _;
 use tempfile::TempDir;
+use test_case::test_case;
 use testutils::CommitBuilderExt as _;
 use testutils::TestRepo;
 use testutils::TestRepoBackend;
@@ -96,7 +99,6 @@ use testutils::TestResult;
 use testutils::TestWorkspace;
 use testutils::base_user_config;
 use testutils::commit_transactions;
-use testutils::commit_with_tree;
 use testutils::create_random_commit;
 use testutils::write_random_commit;
 use testutils::write_random_commit_with_parents;
@@ -151,7 +153,13 @@ fn clone_internal_git_backend(
     source: &Path,
 ) -> Result<GitBackend, jj_lib::backend::BackendInitError> {
     let object_hash = gix::open(source).unwrap().object_hash();
-    let backend = GitBackend::init_internal(settings, store_path, object_hash)?;
+    let backend = GitBackend::init_internal(
+        &settings
+            .git_backend_settings()
+            .map_err(BackendInitError::new)?,
+        store_path,
+        object_hash,
+    )?;
     let git_path = backend.git_repo_path().to_owned();
     drop(backend);
     fs::remove_dir_all(&git_path).unwrap();
@@ -178,7 +186,13 @@ fn clone_internal_git_backend(
         .unwrap();
     assert!(output.status.success());
     testutils::git::fetch(&git_path, "origin");
-    Ok(GitBackend::load(settings, store_path).unwrap())
+    Ok(GitBackend::load(
+        &settings
+            .git_backend_settings()
+            .map_err(BackendInitError::new)?,
+        store_path,
+    )
+    .unwrap())
 }
 
 fn jj_id(id: gix::ObjectId) -> CommitId {
@@ -1011,7 +1025,7 @@ fn test_import_refs_reimport_remote_tags_deleted() -> TestResult {
     tx.repo_mut()
         .set_git_ref_target("refs/tags/tag1".as_ref(), target1.clone());
     let repo = tx.commit("test").block_on()?;
-    let repo = repo.reload_at_head().block_on()?;
+    let repo = repo.reload_at_head(None).block_on()?;
 
     // Import "deleted" tags from Git repo.
     let mut tx = repo.start_transaction();
@@ -1541,7 +1555,6 @@ fn test_fetch_initial_commit_head_is_not_set() -> TestResult {
         target: initial_commit_target.clone(),
         state: RemoteRefState::New,
     };
-    assert!(view.git_refs().is_empty());
     assert_eq!(
         view.bookmarks().collect::<BTreeMap<_, _>>(),
         btreemap! {
@@ -1551,17 +1564,6 @@ fn test_fetch_initial_commit_head_is_not_set() -> TestResult {
                     ("origin".as_ref(), &initial_commit_remote_ref),
                 ],
             },
-        }
-    );
-
-    // The fetched refs can be exported.
-    let mut tx = repo.start_transaction();
-    git::export_refs(tx.repo_mut())?;
-    let view = tx.repo().view();
-    assert_eq!(
-        *view.git_refs(),
-        btreemap! {
-            "refs/remotes/origin/main".into() => initial_commit_target.clone(),
         }
     );
 
@@ -1643,7 +1645,6 @@ fn test_fetch_success() -> TestResult {
         target: new_commit_target.clone(),
         state: RemoteRefState::Tracked,
     };
-    assert!(view.git_refs().is_empty());
     assert_eq!(
         view.bookmarks().collect::<BTreeMap<_, _>>(),
         btreemap! {
@@ -1662,19 +1663,6 @@ fn test_fetch_success() -> TestResult {
     assert_eq!(
         view.all_remote_tags().collect_vec(),
         vec![(remote_symbol("v1.0", "origin"), &new_commit_remote_ref)]
-    );
-
-    // The fetched refs can be exported.
-    let mut tx = repo.start_transaction();
-    git::export_refs(tx.repo_mut())?;
-    let view = tx.repo().view();
-    assert_eq!(
-        *view.git_refs(),
-        btreemap! {
-            "refs/heads/main".into() => new_commit_target.clone(),
-            "refs/remotes/origin/main".into() => new_commit_target.clone(),
-            "refs/tags/v1.0".into() => new_commit_target.clone(),
-        }
     );
 
     Ok(())
@@ -2078,7 +2066,7 @@ fn test_fetch_prune_deleted_refs_with_explicit_patterns() -> TestResult {
     assert!(
         test_data
             .git_repo
-            .try_find_reference("refs/jj/remote-bookmarks/origin/main")?
+            .try_find_reference("refs/remotes/origin/main")?
             .is_some(),
     );
     assert!(
@@ -2106,7 +2094,7 @@ fn test_fetch_prune_deleted_refs_with_explicit_patterns() -> TestResult {
     assert!(
         test_data
             .git_repo
-            .try_find_reference("refs/jj/remote-bookmarks/origin/main")?
+            .try_find_reference("refs/remotes/origin/main")?
             .is_none(),
     );
     assert!(
@@ -2140,7 +2128,7 @@ fn test_fetch_prune_renamed_bookmark_with_path_conflict(
     assert!(
         test_data
             .git_repo
-            .try_find_reference(&format!("refs/jj/remote-bookmarks/origin/{old_name}"))?
+            .try_find_reference(&format!("refs/remotes/origin/{old_name}"))?
             .is_some()
     );
 
@@ -2162,7 +2150,7 @@ fn test_fetch_prune_renamed_bookmark_with_path_conflict(
     assert!(
         test_data
             .git_repo
-            .try_find_reference(&format!("refs/jj/remote-bookmarks/origin/{new_name}"))?
+            .try_find_reference(&format!("refs/remotes/origin/{new_name}"))?
             .is_some()
     );
 
@@ -2650,11 +2638,10 @@ fn set_up_push_repos(settings: &UserSettings, temp_dir: &TempDir) -> PushTestSet
 fn test_push_bookmarks_success() -> TestResult {
     let settings = testutils::user_settings();
     let temp_dir = testutils::new_temp_dir();
-    let mut setup = set_up_push_repos(&settings, &temp_dir);
+    let setup = set_up_push_repos(&settings, &temp_dir);
     let clone_repo = get_git_repo(&setup.jj_repo);
     let mut tx = setup.jj_repo.start_transaction();
     let subprocess_options = GitSubprocessOptions::from_settings(&settings)?;
-    let import_options = default_import_options();
 
     let targets = GitPushRefTargets {
         bookmarks: vec![(
@@ -2692,15 +2679,15 @@ fn test_push_bookmarks_success() -> TestResult {
     let new_oid = git_id(&setup.child_of_main_commit);
     assert_eq!(new_target.target().id(), new_oid);
 
-    // Check that the local remote-tracking ref is unchanged
+    // Successful push updates the real remote-tracking ref
     let local_target = clone_repo.find_reference("refs/remotes/origin/main")?;
-    assert_eq!(local_target.target().id(), git_id(&setup.main_commit));
+    assert_eq!(local_target.target().id(), new_oid);
 
     // Check that the repo view got updated
     let view = tx.repo().view();
     assert_eq!(
         *view.get_git_ref("refs/remotes/origin/main".as_ref()),
-        RefTarget::normal(setup.main_commit.id().clone()),
+        RefTarget::normal(setup.child_of_main_commit.id().clone()),
     );
     assert_eq!(
         *view.get_remote_bookmark(remote_symbol("main", "origin")),
@@ -2710,21 +2697,6 @@ fn test_push_bookmarks_success() -> TestResult {
         },
     );
 
-    // The pushed refs can be exported
-    git::export_refs(tx.repo_mut())?;
-    let view = tx.repo().view();
-    let new_target = clone_repo.find_reference("refs/remotes/origin/main")?;
-    assert_eq!(new_target.target().id(), new_oid);
-    assert_eq!(
-        *view.get_git_ref("refs/remotes/origin/main".as_ref()),
-        RefTarget::normal(setup.child_of_main_commit.id().clone()),
-    );
-
-    // Check that the repo view reflects the changes in the Git repo
-    setup.jj_repo = tx.commit("test").block_on()?;
-    let mut tx = setup.jj_repo.start_transaction();
-    git::import_refs(tx.repo_mut(), &import_options).block_on()?;
-    assert!(!tx.repo().has_changes());
     Ok(())
 }
 
@@ -2758,7 +2730,7 @@ fn test_query_remote_branch_deletions_race() -> TestResult {
         &GitPushOptions::default(),
     )?;
     assert!(!stats.all_ok());
-    assert!(stats.some_exported());
+    assert!(!stats.pushed.is_empty());
     assert!(source.find_reference("refs/heads/other").is_err());
     assert_eq!(source.find_reference("refs/heads/main")?.id(), moved);
     assert_eq!(
@@ -2776,11 +2748,9 @@ fn test_query_remote_branch_deletions_race() -> TestResult {
 fn test_push_bookmarks_deletion() -> TestResult {
     let settings = testutils::user_settings();
     let temp_dir = testutils::new_temp_dir();
-    let mut setup = set_up_push_repos(&settings, &temp_dir);
-    let clone_repo = get_git_repo(&setup.jj_repo);
+    let setup = set_up_push_repos(&settings, &temp_dir);
     let mut tx = setup.jj_repo.start_transaction();
     let subprocess_options = GitSubprocessOptions::from_settings(&settings)?;
-    let import_options = default_import_options();
 
     let source_repo = testutils::git::open(&setup.source_repo_dir);
     // Test the setup
@@ -2820,33 +2790,13 @@ fn test_push_bookmarks_deletion() -> TestResult {
     let view = tx.repo().view();
     assert!(
         view.get_git_ref("refs/remotes/origin/main".as_ref())
-            .is_present()
+            .is_absent()
     );
     assert_eq!(
         view.get_remote_bookmark(remote_symbol("main", "origin")),
         &RemoteRef::absent()
     );
 
-    // The pushed refs can be exported
-    git::export_refs(tx.repo_mut())?;
-    let view = tx.repo().view();
-
-    // Check that the ref got deleted in the cloned repo.
-    assert!(
-        clone_repo
-            .try_find_reference("refs/remotes/origin/main")?
-            .is_none()
-    );
-    assert!(
-        view.get_git_ref("refs/remotes/origin/main".as_ref())
-            .is_absent()
-    );
-
-    // Check that the repo view reflects the changes in the Git repo
-    setup.jj_repo = tx.commit("test").block_on()?;
-    let mut tx = setup.jj_repo.start_transaction();
-    git::import_refs(tx.repo_mut(), &import_options).block_on()?;
-    assert!(!tx.repo().has_changes());
     Ok(())
 }
 
@@ -2854,10 +2804,9 @@ fn test_push_bookmarks_deletion() -> TestResult {
 fn test_push_bookmarks_mixed_deletion_and_addition() -> TestResult {
     let settings = testutils::user_settings();
     let temp_dir = testutils::new_temp_dir();
-    let mut setup = set_up_push_repos(&settings, &temp_dir);
+    let setup = set_up_push_repos(&settings, &temp_dir);
     let mut tx = setup.jj_repo.start_transaction();
     let subprocess_options = GitSubprocessOptions::from_settings(&settings)?;
-    let import_options = default_import_options();
 
     let targets = GitPushRefTargets {
         bookmarks: vec![
@@ -2910,7 +2859,7 @@ fn test_push_bookmarks_mixed_deletion_and_addition() -> TestResult {
     let view = tx.repo().view();
     assert!(
         view.get_git_ref("refs/remotes/origin/main".as_ref())
-            .is_present()
+            .is_absent()
     );
     assert_eq!(
         view.get_remote_bookmark(remote_symbol("main", "origin")),
@@ -2918,7 +2867,7 @@ fn test_push_bookmarks_mixed_deletion_and_addition() -> TestResult {
     );
     assert!(
         view.get_git_ref("refs/remotes/origin/topic".as_ref())
-            .is_absent(),
+            .is_present(),
     );
     assert_eq!(
         *view.get_remote_bookmark(remote_symbol("topic", "origin")),
@@ -2928,23 +2877,6 @@ fn test_push_bookmarks_mixed_deletion_and_addition() -> TestResult {
         },
     );
 
-    // The pushed refs can be exported
-    git::export_refs(tx.repo_mut())?;
-    let view = tx.repo().view();
-    assert!(
-        view.get_git_ref("refs/remotes/origin/main".as_ref())
-            .is_absent()
-    );
-    assert_eq!(
-        *view.get_git_ref("refs/remotes/origin/topic".as_ref()),
-        RefTarget::normal(setup.child_of_main_commit.id().clone()),
-    );
-
-    // Check that the repo view reflects the changes in the Git repo
-    setup.jj_repo = tx.commit("test").block_on()?;
-    let mut tx = setup.jj_repo.start_transaction();
-    git::import_refs(tx.repo_mut(), &import_options).block_on()?;
-    assert!(!tx.repo().has_changes());
     Ok(())
 }
 
@@ -3053,7 +2985,7 @@ fn test_push_bookmarks_partial_success() -> TestResult {
     let view = tx.repo().view();
     assert_eq!(
         *view.get_git_ref("refs/remotes/origin/main".as_ref()),
-        RefTarget::normal(setup.main_commit.id().clone())
+        RefTarget::normal(setup.child_of_main_commit.id().clone())
     );
     assert_eq!(
         *view.get_remote_bookmark(remote_symbol("main", "origin")),
@@ -3069,18 +3001,6 @@ fn test_push_bookmarks_partial_success() -> TestResult {
     assert_eq!(
         view.get_remote_bookmark(remote_symbol("other", "origin")),
         &RemoteRef::absent()
-    );
-
-    // The pushed refs can be exported
-    git::export_refs(tx.repo_mut())?;
-    let view = tx.repo().view();
-    assert_eq!(
-        *view.get_git_ref("refs/remotes/origin/main".as_ref()),
-        RefTarget::normal(setup.child_of_main_commit.id().clone())
-    );
-    assert_eq!(
-        view.get_git_ref("refs/remotes/origin/other".as_ref()),
-        &RefTarget::absent()
     );
 
     Ok(())
@@ -3157,59 +3077,6 @@ fn test_push_bookmarks_unmapped_refs() -> TestResult {
     }
     "#);
 
-    // The pushed refs can be exported
-    let stats = git::export_refs(tx.repo_mut())?;
-    insta::assert_debug_snapshot!(stats, @r#"
-    GitExportStats {
-        failed_bookmarks: [
-            (
-                RemoteRefSymbolBuf {
-                    name: RefNameBuf(
-                        "bookmark2",
-                    ),
-                    remote: RemoteNameBuf(
-                        "origin",
-                    ),
-                },
-                AddedInJjAddedInGit,
-            ),
-        ],
-        failed_tags: [],
-    }
-    "#);
-
-    // Check that the remote refs are exported to Git
-    assert_eq!(
-        git_repo
-            .find_reference("refs/remotes/origin/bookmark1")?
-            .into_fully_peeled_id()?,
-        git_id(&commit1)
-    );
-
-    // Check that the repo view got updated
-    let view = tx.repo().view();
-    assert_eq!(
-        *view.get_git_ref("refs/remotes/origin/bookmark1".as_ref()),
-        RefTarget::normal(commit1.id().clone())
-    );
-    assert_eq!(
-        *view.get_remote_bookmark(remote_symbol("bookmark1", "origin")),
-        RemoteRef {
-            target: RefTarget::normal(commit1.id().clone()),
-            state: RemoteRefState::Tracked,
-        }
-    );
-    assert_eq!(
-        view.get_git_ref("refs/remotes/origin/bookmark2".as_ref()),
-        &RefTarget::absent()
-    );
-    assert_eq!(
-        *view.get_remote_bookmark(remote_symbol("bookmark2", "origin")),
-        RemoteRef {
-            target: RefTarget::normal(commit2b.id().clone()),
-            state: RemoteRefState::Tracked,
-        }
-    );
     Ok(())
 }
 
@@ -3244,7 +3111,7 @@ fn test_push_bookmarks_unexported_refs() -> TestResult {
     assert!(
         git_repo
             .try_find_reference("refs/remotes/origin/feature")?
-            .is_none()
+            .is_some()
     );
 
     // Push bookmark change
@@ -3923,7 +3790,7 @@ fn test_push_updates_success() -> TestResult {
     let new_oid = git_id(&setup.child_of_main_commit);
     assert_eq!(new_target.target().id(), new_oid);
 
-    // Check that the local remote-tracking ref is unchanged
+    // Successful push updates the real remote-tracking ref
     let new_target = clone_repo.find_reference("refs/remotes/origin/main")?;
     assert_eq!(new_target.target().id(), git_id(&setup.main_commit));
     Ok(())
@@ -4453,9 +4320,6 @@ fn test_remote_remove_refs() -> TestResult {
     empty_git_commit(&git_repo, "refs/remotes/foo/a", &[]);
     empty_git_commit(&git_repo, "refs/remotes/foo/x/y", &[]);
     let commit_foobar_a = empty_git_commit(&git_repo, "refs/remotes/foobar/a", &[]);
-    empty_git_commit(&git_repo, "refs/jj/remote-bookmarks/foo/x/y", &[]);
-    let commit_bookmark_foobar_a =
-        empty_git_commit(&git_repo, "refs/jj/remote-bookmarks/foobar/a", &[]);
     empty_git_commit(&git_repo, "refs/jj/remote-tags/foo/x/y", &[]);
     let commit_tag_foobar_a = empty_git_commit(&git_repo, "refs/jj/remote-tags/foobar/a", &[]);
 
@@ -4464,7 +4328,7 @@ fn test_remote_remove_refs() -> TestResult {
     let repo = &tx.commit("remove").block_on()?;
 
     let git_repo = get_git_repo(repo);
-    // exported remote bookmarks
+    // remote bookmarks
     assert!(git_repo.try_find_reference("refs/remotes/foo/a")?.is_none());
     assert!(
         git_repo
@@ -4474,19 +4338,6 @@ fn test_remote_remove_refs() -> TestResult {
     assert_eq!(
         git_repo.find_reference("refs/remotes/foobar/a")?.id(),
         commit_foobar_a,
-    );
-
-    // fetched remote bookmarks
-    assert!(
-        git_repo
-            .try_find_reference("refs/jj/remote-bookmarks/foo/x/y")?
-            .is_none()
-    );
-    assert_eq!(
-        git_repo
-            .find_reference("refs/jj/remote-bookmarks/foobar/a")?
-            .id(),
-        commit_bookmark_foobar_a,
     );
 
     // remote tags
@@ -4520,10 +4371,6 @@ fn test_remote_rename_refs() -> TestResult {
     let commit_foo_a = empty_git_commit(&git_repo, "refs/remotes/foo/a", &[]);
     let commit_foo_x_y = empty_git_commit(&git_repo, "refs/remotes/foo/x/y", &[]);
     let commit_foobar_a = empty_git_commit(&git_repo, "refs/remotes/foobar/a", &[]);
-    let commit_bookmark_foo_x_y =
-        empty_git_commit(&git_repo, "refs/jj/remote-bookmarks/foo/x/y", &[]);
-    let commit_bookmark_foobar_a =
-        empty_git_commit(&git_repo, "refs/jj/remote-bookmarks/foobar/a", &[]);
     let commit_tag_foo_x_y = empty_git_commit(&git_repo, "refs/jj/remote-tags/foo/x/y", &[]);
     let commit_tag_foobar_a = empty_git_commit(&git_repo, "refs/jj/remote-tags/foobar/a", &[]);
 
@@ -4552,7 +4399,7 @@ fn test_remote_rename_refs() -> TestResult {
     let repo = &tx.commit("rename").block_on()?;
 
     let git_repo = get_git_repo(repo);
-    // exported remote bookmarks
+    // remote bookmarks
     assert!(git_repo.try_find_reference("refs/remotes/foo/a")?.is_none());
     assert!(
         git_repo
@@ -4570,25 +4417,6 @@ fn test_remote_rename_refs() -> TestResult {
     assert_eq!(
         git_repo.find_reference("refs/remotes/foobar/a")?.id(),
         commit_foobar_a,
-    );
-
-    // fetched remote bookmarks
-    assert!(
-        git_repo
-            .try_find_reference("refs/jj/remote-bookmarks/foo/x/y")?
-            .is_none()
-    );
-    assert_eq!(
-        git_repo
-            .find_reference("refs/jj/remote-bookmarks/bar/x/y")?
-            .id(),
-        commit_bookmark_foo_x_y,
-    );
-    assert_eq!(
-        git_repo
-            .find_reference("refs/jj/remote-bookmarks/foobar/a")?
-            .id(),
-        commit_bookmark_foobar_a,
     );
 
     // remote tags

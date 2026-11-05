@@ -412,7 +412,7 @@ pub struct IndexManager<'a> {
 
 impl<'a> IndexManager<'a> {
     pub fn new(repo: &'a gix::Repository) -> Self {
-        let index = jj_lib::git::open_index_or_empty(repo).unwrap();
+        let index = (**repo.index_or_empty().unwrap()).clone();
         Self { index, repo }
     }
 

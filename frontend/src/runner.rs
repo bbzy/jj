@@ -21,8 +21,6 @@ use jj_lib::backend::BackendError;
 use jj_lib::backend::CommitId;
 use jj_lib::commit::Commit;
 use jj_lib::gitignore::GitIgnoreFile;
-use jj_lib::lock::FileLock;
-use jj_lib::lock::FileLockError;
 use jj_lib::matchers::Matcher;
 use jj_lib::matchers::NothingMatcher;
 use jj_lib::object_id::ObjectId as _;
@@ -45,13 +43,6 @@ use jj_lib::working_copy::WorkingCopyStateError;
 use thiserror::Error;
 
 use crate::workspace_env::WorkspaceEnvironmentError;
-
-/// A token that holds a lock for git import/export operations in colocated
-/// repositories. For non-colocated repos, this is an empty token (no actual
-/// lock held). The lock is automatically released when this token is dropped.
-pub struct GitImportExportLock {
-    pub(crate) _lock: Option<FileLock>,
-}
 
 /// Options controlling how operations on a workspace interact with the
 /// working copy and the operation log.
@@ -91,7 +82,8 @@ impl RunnerOptions {
         tx: Transaction,
         description: impl Into<String>,
     ) -> Result<Arc<ReadonlyRepo>, TransactionCommitError> {
-        self.maybe_commit_transaction_checked(tx, description, false).await
+        self.maybe_commit_transaction_checked(tx, description, false)
+            .await
     }
 
     /// Publishes only against the transaction's original head when required.
@@ -112,7 +104,6 @@ impl RunnerOptions {
             Ok(unpublished_op.leave_unpublished())
         }
     }
-
 }
 
 /// Something noteworthy that happened while snapshotting the working copy,
@@ -154,29 +145,6 @@ pub enum RunnerEvent {
         /// Whether `user.email` is missing.
         missing_email: bool,
     },
-    /// The working copy contains `.jjconflict*` files, which are used to
-    /// represent conflicts in Git commits. This likely means that a conflicted
-    /// commit was checked out by Git.
-    #[cfg(feature = "git")]
-    JjConflictFilesInWorkingCopy,
-    /// The working-copy commit was moved because Git HEAD had changed.
-    #[cfg(feature = "git")]
-    GitHeadImported {
-        /// Whether Git HEAD hadn't been imported before.
-        first_import: bool,
-    },
-    /// Refs were imported from Git. There may also have been failures.
-    #[cfg(feature = "git")]
-    GitRefsImported(jj_lib::git::GitImportStats),
-    /// Changes imported from Git have been committed.
-    #[cfg(feature = "git")]
-    GitRefsImportFinished,
-    /// Refs were exported to Git. There may also have been failures.
-    #[cfg(feature = "git")]
-    GitRefsExported(jj_lib::git::GitExportStats),
-    /// Git HEAD couldn't be updated to the working-copy commit's parent.
-    #[cfg(feature = "git")]
-    GitHeadResetFailed(jj_lib::git::GitResetHeadError),
 }
 
 /// Why descendant commits were rebased.
@@ -199,10 +167,6 @@ pub struct SnapshotConfig {
     pub base_ignores: Arc<GitIgnoreFile>,
     /// New files larger than this aren't tracked automatically.
     pub max_new_file_size: u64,
-    /// Options for importing Git refs. Only present if the working copy is
-    /// shared with Git.
-    #[cfg(feature = "git")]
-    pub git_import_options: Option<jj_lib::git::GitImportOptions>,
 }
 
 impl SnapshotConfig {
@@ -233,9 +197,6 @@ pub enum RunnerError {
     /// The working copy was changed concurrently.
     #[error("Concurrent working copy operation. Try again.")]
     ConcurrentWorkingCopyOperation,
-    /// The lock for importing from and exporting to Git couldn't be taken.
-    #[error("Failed to take lock for Git import/export")]
-    GitImportExportLock(#[source] FileLockError),
     /// The configured `immutable_heads()` couldn't be resolved.
     #[error("Invalid `revset-aliases.immutable_heads()`")]
     InvalidImmutableHeads(#[source] RevsetResolutionError),
@@ -288,14 +249,6 @@ pub enum RunnerError {
     #[cfg(feature = "git")]
     #[error(transparent)]
     GitImport(#[from] jj_lib::git::GitImportError),
-    /// Error exporting to Git.
-    #[cfg(feature = "git")]
-    #[error(transparent)]
-    GitExport(#[from] jj_lib::git::GitExportError),
-    /// Error resetting Git HEAD.
-    #[cfg(feature = "git")]
-    #[error(transparent)]
-    GitResetHead(#[from] jj_lib::git::GitResetHeadError),
     /// The caller failed to handle a [`RunnerEvent`].
     #[error(transparent)]
     EventSink(Box<dyn std::error::Error + Send + Sync>),

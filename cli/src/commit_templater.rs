@@ -1544,7 +1544,7 @@ fn builtin_commit_methods<'repo>() -> CommitTemplateBuildMethodFnMap<'repo, Comm
                 if !commit.missing_parent_ids()?.is_empty() {
                     return Ok("unknown".to_owned());
                 }
-                match commit.cached_is_empty(repo).block_on()? {
+                match commit.cached_is_empty(repo.index()).block_on()? {
                     Some(true) => Ok("empty".to_owned()),
                     Some(false) => Ok("nonempty".to_owned()),
                     None => {

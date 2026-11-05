@@ -32,7 +32,6 @@ use jj_lib::merged_tree::MergedTree;
 use jj_lib::repo::Repo as _;
 use jj_lib::rewrite::merge_commit_trees;
 use jj_lib::settings::UserSettings;
-use jj_lib::workspace::Workspace;
 use pollster::FutureExt as _;
 use test_case::test_case;
 use testutils::CommitBuilderExt as _;
@@ -53,13 +52,16 @@ fn read_blob(tree: &MergedTree, name: &str) -> Vec<u8> {
 }
 
 fn reload(work: &mut TestWorkspace, settings: &UserSettings) -> TestResult {
-    work.workspace = Workspace::load(
-        settings,
+    work.workspace = jj_lib::workspace::WorkspaceLoaderFactory::create(
+        &jj_lib::workspace::DefaultWorkspaceLoaderFactory,
         work.workspace.workspace_root(),
+    )?
+    .load(
+        settings,
         &default_backend_factories(),
         &default_working_copy_factories(),
     )?;
-    work.repo = work.workspace.repo_loader().load_at_head().block_on()?;
+    work.repo = work.workspace.repo_loader().load_at_head(None).block_on()?;
     Ok(())
 }
 
@@ -150,7 +152,9 @@ fn test_fsmonitor_file_edit_uses_sparse_ancestor_attributes(
     fs::create_dir(&state_path)?;
     let settings = TreeStateSettings::try_from_user_settings(work.repo.settings())?;
     let mut state = monitored_snapshot(&work, &state_path, &settings, &[])?;
-    state.set_sparse_patterns(vec![repo_path("nested/file").to_owned()])?;
+    state
+        .set_sparse_patterns(vec![repo_path("nested/file").to_owned()])
+        .block_on()?;
     let root_attributes = if lfs {
         "[attr]convert filter=lfs\n"
     } else {
@@ -164,7 +168,7 @@ fn test_fsmonitor_file_edit_uses_sparse_ancestor_attributes(
             (repo_path("nested/file"), "before\n"),
         ],
     );
-    state.check_out(&tree)?;
+    state.check_out(&tree).block_on()?;
     state.save()?;
     monitored_snapshot(&work, &state_path, &settings, &[])?;
     let root = work.workspace.workspace_root();
@@ -255,7 +259,9 @@ fn test_fsmonitor_sparse_recorded_attribute_changes(
     fs::create_dir(&state_path)?;
     let settings = TreeStateSettings::try_from_user_settings(work.repo.settings())?;
     let mut state = monitored_snapshot(&work, &state_path, &settings, &[])?;
-    state.set_sparse_patterns(vec![repo_path("file").to_owned()])?;
+    state
+        .set_sparse_patterns(vec![repo_path("file").to_owned()])
+        .block_on()?;
     let make_tree = |attributes| {
         testutils::create_tree(
             &work.repo,
@@ -265,7 +271,7 @@ fn test_fsmonitor_sparse_recorded_attribute_changes(
             ],
         )
     };
-    state.check_out(&make_tree("file -text\n"))?;
+    state.check_out(&make_tree("file -text\n")).block_on()?;
     state.save()?;
     let mut state = monitored_snapshot(&work, &state_path, &settings, &[])?;
     assert_eq!(read_blob(state.current_tree(), "file"), b"a\r\n");
@@ -273,7 +279,7 @@ fn test_fsmonitor_sparse_recorded_attribute_changes(
     if reset {
         state.reset(&new_tree).block_on()?;
     } else {
-        state.check_out(&new_tree)?;
+        state.check_out(&new_tree).block_on()?;
     }
     state.save()?;
     assert!(
@@ -700,7 +706,7 @@ fn test_eol_inspection_submodules_are_not_applicable() -> TestResult {
         jj_lib::merged_tree_builder::MergedTreeBuilder::new(work.repo.store().empty_merged_tree());
     builder.set_or_remove(
         repo_path("child").to_owned(),
-        jj_lib::merge::Merge::normal(TreeValue::GitSubmodule(
+        Some(TreeValue::GitSubmodule(
             work.repo.store().root_commit_id().clone(),
         )),
     );

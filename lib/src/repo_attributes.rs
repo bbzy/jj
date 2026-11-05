@@ -293,13 +293,16 @@ impl RepositoryAttributes {
             }
             let mut rules = inherited.as_ref().clone();
             rules.inputs = inputs;
-            rules.search.add_patterns_buffer(
-                bytes,
-                disk_path,
-                Some(&self.root),
-                &mut rules.collection,
-                directory.is_root(),
-            );
+            rules
+                .search
+                .add_patterns_buffer(
+                    bytes,
+                    disk_path,
+                    Some(&self.root),
+                    &mut rules.collection,
+                    directory.is_root(),
+                )
+                .map_err(io::Error::other)?;
             let rules = Arc::new(rules);
             if let Some(tree) = &self.tree {
                 tree.store()
@@ -384,7 +387,7 @@ mod tests {
         let store = crate::store::Store::new(
             Box::new(crate::simple_backend::SimpleBackend::init(&backend_path)),
             crate::signing_factory::signer_from_settings(&settings)?,
-            crate::tree_merge::MergeOptions::from_settings(&settings)?,
+            settings.merge_options()?,
         );
         let tree = store.empty_merged_tree();
         let load = || {

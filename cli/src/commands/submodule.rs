@@ -30,7 +30,6 @@ use jj_lib::git::GitFetchRefExpression;
 use jj_lib::git::GitSettings;
 use jj_lib::matchers::Matcher as _;
 use jj_lib::matchers::PrefixMatcher;
-use jj_lib::merge::Merge;
 use jj_lib::merged_tree_builder::MergedTreeBuilder;
 use jj_lib::object_id::ObjectId as _;
 use jj_lib::ref_name::RefName;
@@ -422,7 +421,7 @@ async fn prepare_repository(
     // Reopen after initialization so Git's remote configuration is current.
     Ok(command
         .load_submodule_repository(&settings, &repository)?
-        .load_at_head()
+        .load_at_head(None)
         .await?)
 }
 
@@ -517,6 +516,7 @@ async fn create_child_at(
         &repo,
         &*jj_lib::default_backend_factories::default_working_copy_factory(),
         placement.workspace,
+        None,
     )
     .await?;
     Ok((command.for_workable_repo(ui, workspace, repo)?, false))
@@ -544,13 +544,10 @@ async fn fetch(
         let mut fetch = GitFetch::new(tx.repo_mut(), settings.to_subprocess_options(), &options)?;
         fetch.fetch(
             RemoteName::new("origin"),
-            git::expand_fetch_refspecs(
-                RemoteName::new("origin"),
-                GitFetchRefExpression {
-                    bookmark: StringExpression::all(),
-                    tag: StringExpression::all(),
-                },
-            )?,
+            &GitFetchRefExpression {
+                bookmark: StringExpression::all(),
+                tag: StringExpression::all(),
+            },
             &mut GitSubprocessUi::new(ui),
             None,
         )?;
@@ -683,10 +680,7 @@ async fn rewrite_pin(
         .ok_or_else(|| user_error("No working-copy revision"))?;
     let commit = parent.repo().store().get_commit_async(id).await?;
     let mut tree = MergedTreeBuilder::new(commit.tree());
-    tree.set_or_remove(
-        path.clone(),
-        Merge::normal(TreeValue::GitSubmodule(target.clone())),
-    );
+    tree.set_or_remove(path.clone(), Some(TreeValue::GitSubmodule(target.clone())));
     let tree = tree.write_tree().await?;
     let mut tx = parent.start_transaction();
     tx.repo_mut()
@@ -988,7 +982,7 @@ async fn rewrite_modules(
         .await?;
     tree.set_or_remove(
         modules_path,
-        Merge::normal(TreeValue::File {
+        Some(TreeValue::File {
             id: file_id,
             executable: false,
             copy_id: CopyId::new(vec![]),
@@ -998,8 +992,8 @@ async fn rewrite_modules(
         tree.set_or_remove(
             path,
             match id {
-                Some(id) => Merge::normal(TreeValue::GitSubmodule(id)),
-                None => Merge::absent(),
+                Some(id) => Some(TreeValue::GitSubmodule(id)),
+                None => None,
             },
         );
     }
@@ -1283,7 +1277,7 @@ async fn check_stored_binding(
         command.settings_for_workspace_repository(ui, parent.workspace_root(), &repository)?;
     let repo = command
         .load_submodule_repository(&settings, &repository)?
-        .load_at_head()
+        .load_at_head(None)
         .await?;
     if let Some(id) = repo.view().get_wc_commit_id(&placement.workspace) {
         submodule::check_published(repo.as_ref(), id).await?;
@@ -1430,7 +1424,7 @@ async fn detach_workspaces(
         Box::pin(detach_workspaces(ui, child, &nested)).await?;
         fs::remove_dir_all(&cache)?;
     }
-    let repo = child.workspace().repo_loader().load_at_head().await?;
+    let repo = child.workspace().repo_loader().load_at_head(None).await?;
     if let Some(id) = repo.view().get_wc_commit_id(child.workspace_name()) {
         submodule::retain_commit(repo.as_ref(), id)?;
         submodule::finish_workspace_binding(
@@ -1463,7 +1457,7 @@ async fn detach_binding(
         command.settings_for_workspace_repository(ui, parent.workspace_root(), &repository)?;
     let repo = command
         .load_submodule_repository(&settings, &repository)?
-        .load_at_head()
+        .load_at_head(None)
         .await?;
     if let Some(id) = repo.view().get_wc_commit_id(&placement.workspace) {
         submodule::retain_commit(repo.as_ref(), id)?;
@@ -1693,7 +1687,7 @@ pub(crate) async fn observe_submodules(
     let states = SubmoduleStates::load(parent.workspace_root())?;
     if states.modules.is_empty()
         || parent.get_wc_commit_id().is_none()
-        || !parent.command_helper().should_commit_transaction()
+        || !parent.command_helper().runner_options().integrate_operation
     {
         return Ok((Vec::new(), states));
     }

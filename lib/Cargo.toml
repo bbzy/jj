@@ -29,6 +29,7 @@ name = "runner"
 async-trait = { workspace = true }
 blake2 = { workspace = true }
 bstr = { workspace = true }
+clru = { workspace = true }
 curl = { workspace = true, optional = true }
 digest = { workspace = true }
 dunce = { workspace = true }
@@ -36,6 +37,8 @@ either = { workspace = true }
 futures = { workspace = true }
 gix = { workspace = true, optional = true }
 gix-attributes = { workspace = true }
+# Attribute rules are shared by the snapshot worker threads, including without Git.
+gix-parallel = { workspace = true }
 gix-filter = { workspace = true }
 gix-glob = { workspace = true }
 gix-ignore = { workspace = true }
@@ -80,6 +83,9 @@ rustversion = { workspace = true }
 test-case = { workspace = true }
 testutils = { workspace = true }
 tokio = { workspace = true, features = ["full"] }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true }
 
 [target.'cfg(unix)'.dev-dependencies]
 nix = { workspace = true, features = [ "fs" ] }

@@ -60,7 +60,10 @@ pub fn default_backend_factories() -> StoreFactories {
         crate::shallow::HistoryGraph::STORE_TYPE,
         Box::new(|settings, store_path| {
             Ok(Box::new(crate::git_backend::GitBackend::load(
-                settings, store_path,
+                &settings
+                    .git_backend_settings()
+                    .map_err(jj_core::backend::BackendLoadError::new)?,
+                store_path,
             )?))
         }),
     );

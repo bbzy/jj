@@ -11,11 +11,11 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
-
 use std::borrow::Cow;
 use std::cell::OnceCell;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
+use std::collections::HashMap;
 use std::env;
 use std::ffi::OsString;
 use std::fmt;
@@ -48,8 +48,6 @@ use indexmap::IndexSet;
 use indoc::indoc;
 use indoc::writedoc;
 use itertools::Itertools as _;
-use jj_frontend::revset_util::default_ignored_remote_name;
-use jj_frontend::runner::GitImportExportLock;
 use jj_frontend::runner::RebaseReason;
 use jj_frontend::runner::RunnerError;
 use jj_frontend::runner::RunnerEvent;
@@ -126,6 +124,7 @@ use jj_lib::rewrite::RebaseOptions;
 use jj_lib::rewrite::restore_tree;
 use jj_lib::settings::HumanByteSize;
 use jj_lib::settings::UserSettings;
+use jj_lib::store::Store;
 use jj_lib::str_util::StringMatcher;
 use jj_lib::template_parser::TemplateAliasesMap;
 use jj_lib::template_parser::TemplateDiagnostics;
@@ -165,7 +164,6 @@ use crate::command_error::CommandError;
 use crate::command_error::handle_command_result;
 use crate::command_error::internal_error;
 use crate::command_error::internal_error_with_message;
-use crate::command_error::print_error_sources;
 use crate::command_error::print_parse_diagnostics;
 use crate::command_error::user_error;
 use crate::command_error::user_error_with_message;
@@ -342,7 +340,9 @@ impl CommandHelper {
     }
 
     fn lock_repository_impl(&self, path: &Path, read_only: bool) -> Result<(), CommandError> {
-        let path = dunce::canonicalize(path)?;
+        let path = dunce::canonicalize(path).map_err(|err| {
+            user_error_with_message(format!("Cannot access repository {}", path.display()), err)
+        })?;
         let shallow = self.data.matches.subcommand_name() == Some("shallow");
         let unshallow = self
             .data
@@ -598,27 +598,26 @@ impl CommandHelper {
 
         let old_repo = workspace_command.repo().clone();
         let snapshot_config = workspace_command.load_snapshot_config(ui)?;
-        let (workspace_command, stats) = match workspace_command
-            .snapshot_impl(ui, &snapshot_config)
-            .await
-        {
-            Ok(stats) => (workspace_command, stats),
-            Err(err @ RunnerError::StaleWorkingCopy(_)) => {
-                let auto_update_stale = self.settings().get_bool("snapshot.auto-update-stale")?;
-                if !auto_update_stale {
-                    return Err(err.into());
-                }
+        let (workspace_command, stats) =
+            match workspace_command.snapshot_impl(ui, &snapshot_config).await {
+                Ok(stats) => (workspace_command, stats),
+                Err(err @ RunnerError::StaleWorkingCopy(_)) => {
+                    let auto_update_stale =
+                        self.settings().get_bool("snapshot.auto-update-stale")?;
+                    if !auto_update_stale {
+                        return Err(err.into());
+                    }
 
-                // We detected the working copy was stale and the client is configured to
-                // auto-update-stale, so let's do that now. We need to do it up here, not at a
-                // lower level (e.g. inside snapshot_working_copy()) to avoid recursive locking
-                // of the working copy.
-                let WorkspaceCommandHelper { workspace, env, .. } = workspace_command;
-                self.recover_stale_working_copy_impl(ui, workspace, env)
-                    .await?
-            }
-            Err(err) => return Err(err.into()),
-        };
+                    // We detected the working copy was stale and the client is configured to
+                    // auto-update-stale, so let's do that now. We need to do it up here, not at a
+                    // lower level (e.g. inside snapshot_working_copy()) to avoid recursive locking
+                    // of the working copy.
+                    let WorkspaceCommandHelper { workspace, env, .. } = workspace_command;
+                    self.recover_stale_working_copy_impl(ui, workspace, env)
+                        .await?
+                }
+                Err(err) => return Err(err.into()),
+            };
 
         let changed = old_repo.op_id() != workspace_command.repo().op_id();
         Ok((workspace_command, stats, changed))
@@ -670,7 +669,7 @@ impl CommandHelper {
             loader.load_operation(head).await?
         };
         let repo = loader.load_at_readonly(&operation).await?;
-        WorkspaceCommandHelper::new(ui, workspace, repo, env, false)
+        WorkspaceCommandHelper::new(ui, workspace, repo, env, self.runner_options(), false)
     }
 
     async fn load_from_workspace(
@@ -1272,6 +1271,7 @@ impl WorkspaceCommandEnvironment {
         start_tracking_matcher: &'a dyn Matcher,
     ) -> Result<SnapshotOptions<'a>, CommandError> {
         Ok(SnapshotOptions {
+            submodule_updates: &[],
             base_ignores: self.base_ignores(store)?,
             progress: None,
             start_tracking_matcher,
@@ -1388,6 +1388,15 @@ impl WorkspaceCommandEnvironment {
         Ok(template)
     }
 
+    pub fn resolve_immutable_expression(
+        &self,
+        repo: &dyn Repo,
+        ignore_immutable: bool,
+    ) -> Result<Arc<jj_lib::revset::ResolvedRevsetExpression>, RunnerError> {
+        self.base
+            .resolve_immutable_expression(repo, ignore_immutable)
+    }
+
     /// Creates commit template language environment for this workspace and the
     /// given `repo`.
     pub fn commit_template_language<'a>(
@@ -1469,61 +1478,16 @@ fn print_runner_event(ui: &Ui, event: &RunnerEvent) -> io::Result<()> {
             if *missing_name {
                 writeln!(
                     ui.hint_no_heading(),
-                    r#"  jj config set --user user.name "Some One""#
+                    r#"  kk config set --user user.name "Some One""#
                 )?;
             }
             if *missing_email {
                 writeln!(
                     ui.hint_no_heading(),
-                    r#"  jj config set --user user.email "someone@example.com""#
+                    r#"  kk config set --user user.email "someone@example.com""#
                 )?;
             }
             Ok(())
-        }
-        #[cfg(feature = "git")]
-        RunnerEvent::JjConflictFilesInWorkingCopy => {
-            writeln!(
-                ui.warning_default(),
-                "The working copy contains '.jjconflict' files. These files are used by `jj` \
-                 internally and should not be present in the working copy."
-            )?;
-            writeln!(
-                ui.hint_default(),
-                "You may have used a regular `git` command to check out a conflicted commit."
-            )?;
-            writeln!(
-                ui.hint_default(),
-                "You can use `jj abandon` to discard the working copy changes."
-            )
-        }
-        #[cfg(feature = "git")]
-        RunnerEvent::GitHeadImported { first_import } => {
-            if *first_import {
-                // Don't print verbose message on initial checkout.
-                Ok(())
-            } else {
-                writeln!(
-                    ui.status(),
-                    "Reset the working copy parent to the new Git HEAD."
-                )
-            }
-        }
-        #[cfg(feature = "git")]
-        RunnerEvent::GitRefsImported(stats) => {
-            crate::git_util::print_git_import_stats_summary(ui, stats)
-        }
-        #[cfg(feature = "git")]
-        RunnerEvent::GitRefsImportFinished => writeln!(
-            ui.status(),
-            "Done importing changes from the underlying Git repo."
-        ),
-        #[cfg(feature = "git")]
-        RunnerEvent::GitRefsExported(stats) => crate::git_util::print_git_export_stats(ui, stats),
-        #[cfg(feature = "git")]
-        RunnerEvent::GitHeadResetFailed(err) => {
-            use std::error::Error as _;
-            writeln!(ui.warning_default(), "{err}")?;
-            print_error_sources(ui, err.source())
         }
     }
 }
@@ -1541,6 +1505,12 @@ impl fmt::Display for CliEventSinkError {
 }
 
 impl std::error::Error for CliEventSinkError {}
+
+impl From<CliEventSinkError> for CommandError {
+    fn from(err: CliEventSinkError) -> Self {
+        err.0
+    }
+}
 
 impl From<CliEventSinkError> for RunnerError {
     fn from(err: CliEventSinkError) -> Self {
@@ -1635,9 +1605,7 @@ impl WorkspaceCommandHelper {
             return Ok(());
         }
         let config = self.load_snapshot_config(ui)?;
-        let stats = self
-            .snapshot_impl(ui, &config)
-            .await?;
+        let stats = self.snapshot_impl(ui, &config).await?;
         print_snapshot_stats(ui, &stats, self.env().path_converter())?;
         Ok(())
     }
@@ -1683,7 +1651,7 @@ impl WorkspaceCommandHelper {
             ));
         }
         let repo = if self.may_snapshot_working_copy {
-            workspace.repo_loader().load_at_head().await?
+            workspace.repo_loader().load_at_head(None).await?
         } else {
             // Read-only parent commands must not reconcile child operation heads.
             let operation = workspace
@@ -1901,24 +1869,10 @@ to the current parents may contain changes from multiple commits.
         let auto_tracking_matcher = self.env.auto_tracking_matcher(ui)?;
         let base_ignores = self.base_ignores()?;
         let max_new_file_size = self.env.max_new_file_size()?;
-        #[cfg(feature = "git")]
-        let git_import_options = if self.env.base.working_copy_shared_with_git() {
-            let git_settings = jj_lib::git::GitSettings::from_settings(self.settings())?;
-            let remote_settings = self.settings().remote_settings()?;
-            Some(crate::git_util::load_git_import_options(
-                ui,
-                &git_settings,
-                &remote_settings,
-            )?)
-        } else {
-            None
-        };
         Ok(SnapshotConfig {
             auto_tracking_matcher,
             base_ignores,
             max_new_file_size,
-            #[cfg(feature = "git")]
-            git_import_options,
         })
     }
 
@@ -2280,7 +2234,10 @@ to the current parents may contain changes from multiple commits.
                 .await?
                 .require_complete_parents()?;
         }
-        let immutable_expr = self.env.base.resolve_immutable_expression(repo, self.options.ignore_immutable)?;
+        let immutable_expr = self
+            .env
+            .base
+            .resolve_immutable_expression(repo, self.options.ignore_immutable)?;
         let Some(commit_id) = immutable_expr
             .intersection(to_rewrite_expr)
             .evaluate(repo)?
@@ -2332,7 +2289,7 @@ to the current parents may contain changes from multiple commits.
         let (submodule_observations, mut submodule_states) =
             crate::commands::submodule::observe_submodules(ui, self)
                 .await
-                .map_err(CliEventSinkError)?;
+                .map_err(|err| CliEventSinkError(err.into()))?;
         #[cfg(feature = "git")]
         let submodule_root = self.workspace_root().to_owned();
         let workspace_name = self.workspace_name().to_owned();
@@ -2357,11 +2314,7 @@ to the current parents may contain changes from multiple commits.
         let mut submodule_states_changed = false;
         #[cfg(feature = "git")]
         for observation in submodule_observations {
-            let value = wc_commit
-                .tree()
-                .path_value(&observation.path)
-                .await
-                ?;
+            let value = wc_commit.tree().path_value(&observation.path).await?;
             let is_expected = matches!(
                 value.as_normal(),
                 Some(TreeValue::GitSubmodule(id)) if *id == observation.expected
@@ -2465,7 +2418,7 @@ to the current parents may contain changes from multiple commits.
             if submodule_states_changed {
                 submodule_states
                     .save(&submodule_root)
-                    .map_err(CliEventSinkError)?;
+                    .map_err(|err| CliEventSinkError(err.into()))?;
             }
             locked_ws
                 .finish(self.user_repo.repo.op_id().clone())
@@ -2641,7 +2594,7 @@ to the current parents may contain changes from multiple commits.
                     &checkout_stats,
                 )
                 .await
-                .map_err(CliEventSinkError)?;
+                .map_err(|err| CliEventSinkError(err.into()))?;
                 #[cfg(feature = "git")]
                 if let Some(checkout) = submodule_checkout {
                     crate::commands::submodule::finish_checkout(ui, self, checkout).await?;
@@ -2653,9 +2606,15 @@ to the current parents may contain changes from multiple commits.
         }
 
         self.reporter()
-            .report_repo_changes(ui, &old_repo, self.repo(), self.id_prefix_context(), workspace_removal_expected)
+            .report_repo_changes(
+                ui,
+                &old_repo,
+                self.repo(),
+                self.id_prefix_context(),
+                workspace_removal_expected,
+            )
             .await
-            .map_err(CliEventSinkError)?;
+            .map_err(|err| CliEventSinkError(err.into()))?;
 
         if !self.options.integrate_operation {
             print_runner_event(
@@ -2721,57 +2680,6 @@ to the current parents may contain changes from multiple commits.
         }
 
         Ok(advanceable_bookmarks)
-    }
-}
-
-#[cfg(feature = "git")]
-pub async fn export_working_copy_changes_to_git(
-    ui: &Ui,
-    mut_repo: &mut MutableRepo,
-    workspace_root: &Path,
-    old_tree: &MergedTree,
-    new_tree: &MergedTree,
-) -> Result<(), CommandError> {
-    let repo = mut_repo.base_repo().as_ref();
-    jj_lib::git::update_intent_to_add(repo, workspace_root, old_tree, new_tree).await?;
-    let stats = jj_lib::git::export_refs(mut_repo)?;
-    crate::git_util::print_git_export_stats(ui, &stats)?;
-    Ok(())
-}
-#[cfg(not(feature = "git"))]
-pub async fn export_working_copy_changes_to_git(
-    _ui: &Ui,
-    _mut_repo: &mut MutableRepo,
-    _workspace_root: &Path,
-    _old_tree: &MergedTree,
-    _new_tree: &MergedTree,
-) -> Result<(), CommandError> {
-    Ok(())
-}
-
-#[cfg(feature = "git")]
-async fn try_reset_git_head(
-    ui: &Ui,
-    mut_repo: &mut MutableRepo,
-    workspace_name: &WorkspaceName,
-    workspace_root: &Path,
-    diff_wc_commit: (Option<&Commit>, &Commit),
-    _git_import_export_lock: &GitImportExportLock,
-) -> Result<(), RunnerError> {
-    // Export Git HEAD while holding the git-head lock to prevent races:
-    // - Between two finish_transaction calls updating HEAD
-    // - With import_git_head importing HEAD concurrently
-    // This can still fail if HEAD was updated concurrently by another JJ process
-    // (overlapping transaction) or a non-JJ process (e.g., git checkout). In that
-    // case, the actual state will be imported on the next snapshot.
-    match jj_lib::git::reset_head(mut_repo, workspace_name, workspace_root, diff_wc_commit).await {
-        Ok(()) => Ok(()),
-        Err(err @ jj_lib::git::GitResetHeadError::UpdateHeadRef(_)) => {
-            print_runner_event(ui, &RunnerEvent::GitHeadResetFailed(err))
-                .map_err(RunnerError::event_sink)?;
-            Ok(())
-        }
-        Err(err) => Err(err.into()),
     }
 }
 
@@ -4819,9 +4727,9 @@ pub fn shell_quote(s: &str) -> Cow<'_, str> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
     use clap::CommandFactory as _;
+
+    use super::*;
 
     #[test]
     fn tui_options_are_not_forwarded_to_backend_commands() {
@@ -4839,7 +4747,10 @@ mod tests {
             let expected: Vec<OsString> = arguments[1..].iter().map(OsString::from).collect();
             arguments.extend(revset);
             let arguments: Vec<String> = arguments.into_iter().map(String::from).collect();
-            assert_eq!(tui_global_args(&crate::cli_args::Args::command(), &arguments), expected);
+            assert_eq!(
+                tui_global_args(&crate::cli_args::Args::command(), &arguments),
+                expected
+            );
         }
     }
 

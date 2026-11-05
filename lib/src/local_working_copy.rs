@@ -104,6 +104,8 @@ use prost::Message as _;
 use rayon::iter::IntoParallelIterator as _;
 use rayon::prelude::IndexedParallelIterator as _;
 use rayon::prelude::ParallelIterator as _;
+#[cfg(feature = "git")]
+use tempfile::NamedTempFile;
 use thiserror::Error;
 use tracing::instrument;
 use tracing::trace_span;
@@ -1260,7 +1262,7 @@ impl TreeState {
         // attributes outside sparse paths. Recheck policies after that fallback changes.
         if let Some(entry) = self
             .tree
-            .diff_stream(
+            .diff(
                 new_tree,
                 &crate::repo_attributes::AttributesMatcher(&EverythingMatcher),
             )
@@ -1666,10 +1668,8 @@ impl TreeState {
                     Some(TreeValue::GitSubmodule(_))
                 )
             {
-                tree_builder.set_or_remove(
-                    path.to_owned(),
-                    Merge::normal(TreeValue::GitSubmodule(id.clone())),
-                );
+                tree_builder
+                    .set_or_remove(path.to_owned(), Some(TreeValue::GitSubmodule(id.clone())));
             }
         }
         trace_span!("process tree entries").in_scope(|| {

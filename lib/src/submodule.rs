@@ -1207,7 +1207,9 @@ pub fn check_files(root: &Path, commit: &crate::commit::Commit) -> Result<(), Su
     }
     let mut tracked = HashSet::new();
     let mut gitlinks = HashSet::new();
-    for (path, value) in commit.tree().entries_matching(&EverythingMatcher) {
+    for (path, value) in
+        futures::executor::block_on_stream(commit.tree().entries_matching(&EverythingMatcher))
+    {
         let value = value.map_err(|err| SubmoduleError(err.to_string()))?;
         let path = path.as_internal_file_string().to_owned();
         if matches!(value.as_normal(), Some(TreeValue::GitSubmodule(_))) {

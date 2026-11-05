@@ -733,9 +733,6 @@ fn test_git_remote_named_git() {
     insta::assert_snapshot!(output, @"
     bar http://example.com/repo/repo
     [EOF]
-    ------- stderr -------
-    Done importing changes from the underlying Git repo.
-    [EOF]
     ");
     insta::assert_snapshot!(read_git_config(work_dir.root()), @"
     [core]
@@ -746,13 +743,14 @@ fn test_git_remote_named_git() {
     \turl = http://example.com/repo/repo
     \tfetch = +refs/heads/*:refs/remotes/bar/*
     ");
-    // @git bookmark shouldn't be renamed.
+    // Renaming a real remote never creates a synthetic @git bookmark.
     let output = work_dir.run_jj(["log", "-rmain@git", "-Tbookmarks"]);
     insta::assert_snapshot!(output, @"
-    @  main
-    │
-    ~
+    ------- stderr -------
+    Error: Revision `main@git` doesn't exist
+    Hint: Did you mean `main`?
     [EOF]
+    [exit status: 1]
     ");
 
     // The remote cannot be renamed back by jj.
@@ -793,10 +791,11 @@ fn test_git_remote_named_git() {
     // @git bookmark shouldn't be removed.
     let output = work_dir.run_jj(["log", "-rmain@git", "-Tbookmarks"]);
     insta::assert_snapshot!(output, @"
-    ○  main
-    │
-    ~
+    ------- stderr -------
+    Error: Revision `main@git` doesn't exist
+    Hint: Did you mean `main`?
     [EOF]
+    [exit status: 1]
     ");
 }
 
@@ -826,7 +825,7 @@ fn test_git_remote_with_slashes() {
     ]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
-    Error: Git remotes with slashes are incompatible with jj: another/origin
+    Error: Git remotes with slashes are incompatible with kk: another/origin
     [EOF]
     [exit status: 1]
     ");
@@ -849,7 +848,7 @@ fn test_git_remote_with_slashes() {
     let output = work_dir.run_jj(["remote", "rename", "origin", "slash/origin"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
-    Error: Git remotes with slashes are incompatible with jj: slash/origin
+    Error: Git remotes with slashes are incompatible with kk: slash/origin
     [EOF]
     [exit status: 1]
     ");
@@ -868,10 +867,11 @@ fn test_git_remote_with_slashes() {
     // @git bookmark shouldn't be removed.
     let output = work_dir.run_jj(["log", "-rmain@git", "-Tbookmarks"]);
     insta::assert_snapshot!(output, @"
-    ○  main
-    │
-    ~
+    ------- stderr -------
+    Error: Revision `main@git` doesn't exist
+    Hint: Did you mean `main`?
     [EOF]
+    [exit status: 1]
     ");
 }
 

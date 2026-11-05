@@ -262,8 +262,6 @@ impl From<WorkspaceEnvironmentError> for CommandError {
             WorkspaceEnvironmentError::Config(err) => err.into(),
             WorkspaceEnvironmentError::InvalidImmutableHeads(_)
             | WorkspaceEnvironmentError::InvalidShortPrefixes(_) => config_error(err),
-            #[cfg(feature = "git")]
-            WorkspaceEnvironmentError::GitRepoAtWorkdir(err) => err.into(),
         }
     }
 }
@@ -286,7 +284,6 @@ impl From<RunnerError> for CommandError {
             RunnerError::NothingCheckedOut | RunnerError::ConcurrentWorkingCopyOperation => {
                 user_error(err)
             }
-            RunnerError::GitImportExportLock(_) => user_error(err),
             RunnerError::InvalidImmutableHeads(_) => config_error(err),
             RunnerError::CheckOut { .. } => internal_error(err),
             RunnerError::StaleWorkingCopy(err) => match err {
@@ -295,7 +292,7 @@ impl From<RunnerError> for CommandError {
                     short_operation_hash(&wc_op_id)
                 ))
                 .hinted(
-                    "Run `jj workspace update-stale` to update it.
+                    "Run `kk workspace update-stale` to update it.
 See https://docs.jj-vcs.dev/latest/working-copy/#stale-working-copy \
                      for more information.",
                 ),
@@ -309,13 +306,13 @@ See https://docs.jj-vcs.dev/latest/working-copy/#stale-working-copy \
                     short_operation_hash(&wc_op_id)
                 ))
                 .hinted(format!(
-                    "Run `jj op integrate {}` to add the working copy's operation to the \
+                    "Run `kk op integrate {}` to add the working copy's operation to the \
                      operation log.",
                     short_operation_hash(&wc_op_id)
                 )),
                 StaleWorkingCopyError::OperationNotFound(_) => {
                     user_error("Could not read working copy's operation.").hinted(
-                        "Run `jj workspace update-stale` to recover.
+                        "Run `kk workspace update-stale` to recover.
 See https://docs.jj-vcs.dev/latest/working-copy/#stale-working-copy \
                          for more information.",
                     )
@@ -334,10 +331,6 @@ See https://docs.jj-vcs.dev/latest/working-copy/#stale-working-copy \
             RunnerError::TransactionCommit(err) => err.into(),
             #[cfg(feature = "git")]
             RunnerError::GitImport(err) => err.into(),
-            #[cfg(feature = "git")]
-            RunnerError::GitExport(err) => err.into(),
-            #[cfg(feature = "git")]
-            RunnerError::GitResetHead(err) => err.into(),
             RunnerError::EventSink(err) => match err.downcast::<CliEventSinkError>() {
                 Ok(err) => err.0,
                 Err(err) => match err.downcast::<io::Error>() {
@@ -634,7 +627,7 @@ impl From<ConflictResolveError> for CommandError {
             _ => {
                 let hint = match &err {
                     ConflictResolveError::ConflictTooComplicated { .. } => Some(
-                        "Edit the conflict markers to resolve this, e.g. with `jj resolve --tool \
+                        "Edit the conflict markers to resolve this, e.g. with `kk resolve --tool \
                          :editor`."
                             .to_owned(),
                     ),
@@ -711,7 +704,6 @@ mod git {
     use jj_lib::git::GitRefExpansionError;
     use jj_lib::git::GitRemoteManagementError;
     use jj_lib::git::UnexpectedGitBackendError;
-    use jj_lib::git_backend::GitRepoAtWorkdirError;
 
     use super::CommandError;
     use super::user_error;
@@ -795,12 +787,6 @@ kk currently does not support partial clones. To use kk with this repository, tr
 
     impl From<UnexpectedGitBackendError> for CommandError {
         fn from(err: UnexpectedGitBackendError) -> Self {
-            user_error(err)
-        }
-    }
-
-    impl From<GitRepoAtWorkdirError> for CommandError {
-        fn from(err: GitRepoAtWorkdirError) -> Self {
             user_error(err)
         }
     }

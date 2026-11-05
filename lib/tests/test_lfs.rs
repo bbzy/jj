@@ -1045,7 +1045,9 @@ fn test_lfs_pending_state_follows_sparse_reset_and_recover() -> TestResult {
         root.join(".kk/working_copy"),
         &settings,
     )?;
-    state.set_sparse_patterns(vec![repo_path(".gitattributes").to_owned()])?;
+    state
+        .set_sparse_patterns(vec![repo_path(".gitattributes").to_owned()])
+        .block_on()?;
     state.snapshot(&empty_snapshot_options()).block_on()?;
     state.save()?;
     let saved = jj_lib::protos::local_working_copy::TreeState::decode(
@@ -1055,7 +1057,9 @@ fn test_lfs_pending_state_follows_sparse_reset_and_recover() -> TestResult {
     cache.clean(&mut payload.as_slice()).block_on()?;
     state.snapshot(&empty_snapshot_options()).block_on()?;
     assert!(!root.join("file.bin").exists());
-    state.set_sparse_patterns(vec![repo_path("").to_owned()])?;
+    state
+        .set_sparse_patterns(vec![repo_path("").to_owned()])
+        .block_on()?;
     assert_eq!(fs::read(root.join("file.bin"))?, payload);
 
     for recover in [false, true] {
@@ -1178,10 +1182,11 @@ fn test_lfs_pointer_merges_are_atomic_and_resolutions_are_cleaned() -> TestResul
     assert!(
         get_git_backend(repo.store())?
             .git_repo()
-            .find_object(
-                gix::objs::compute_hash(gix::hash::Kind::Sha1, gix::objs::Kind::Blob, &payload)
-                    .map_err(|err| err.into_error())?
-            )
+            .find_object(gix::objs::compute_hash(
+                gix::hash::Kind::Sha1,
+                gix::objs::Kind::Blob,
+                &payload
+            )?)
             .is_err()
     );
     Ok(())

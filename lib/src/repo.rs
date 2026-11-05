@@ -193,6 +193,8 @@ impl ReadonlyRepo {
         index_store_initializer: &IndexStoreInitializer<'_>,
     ) -> Result<Arc<Self>, RepoInitError> {
         let repo_path = dunce::canonicalize(repo_path).context(repo_path)?;
+        let maintenance_lock = repo_path.join("maintenance.lock");
+        fs::write(&maintenance_lock, b"").context(&maintenance_lock)?;
 
         let store_path = repo_path.join("store");
         fs::create_dir(&store_path).context(&store_path)?;

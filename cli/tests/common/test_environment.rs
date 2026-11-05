@@ -394,9 +394,13 @@ impl TestWorkDir<'_> {
         let settings =
             UserSettings::from_config_and_home_dir(config_stack, Some(self.env.home_dir.clone()))
                 .unwrap();
-        Workspace::load(
-            &settings,
+        jj_lib::workspace::WorkspaceLoaderFactory::create(
+            &jj_lib::workspace::DefaultWorkspaceLoaderFactory,
             &self.root,
+        )
+        .unwrap()
+        .load(
+            &settings,
             &default_backend_factories(),
             &default_working_copy_factories(),
         )
@@ -406,7 +410,11 @@ impl TestWorkDir<'_> {
     /// Imports refs changed by fixture Git operations through the library.
     pub fn import_git_refs(&self) -> GitImportStats {
         let workspace = self.fixture_workspace();
-        let repo = workspace.repo_loader().load_at_head().block_on().unwrap();
+        let repo = workspace
+            .repo_loader()
+            .load_at_head(None)
+            .block_on()
+            .unwrap();
         let settings = repo.settings();
         let options = jj_cli::git_util::load_git_import_options(
             &jj_cli::ui::Ui::null(),
@@ -430,14 +438,22 @@ impl TestWorkDir<'_> {
     /// Publishes fixture refs for tests that use this repository as a Git remote.
     pub fn publish_git_refs(&self) -> testutils::git::FixtureRefStats {
         let workspace = self.fixture_workspace();
-        let repo = workspace.repo_loader().load_at_head().block_on().unwrap();
+        let repo = workspace
+            .repo_loader()
+            .load_at_head(None)
+            .block_on()
+            .unwrap();
         testutils::git::publish_refs(repo.as_ref())
     }
 
     /// Seeds a converted fixture without adding a synthetic Git remote.
     pub fn seed_git_fixture_refs(&self) {
         let workspace = self.fixture_workspace();
-        let repo = workspace.repo_loader().load_at_head().block_on().unwrap();
+        let repo = workspace
+            .repo_loader()
+            .load_at_head(None)
+            .block_on()
+            .unwrap();
         let git_backend = git::get_git_backend(repo.store()).unwrap();
         let git_repo = git_backend.git_repo();
         let mut tx = repo.start_transaction();
@@ -526,12 +542,14 @@ impl TestWorkDir<'_> {
             .output()
             .unwrap();
         assert!(result.status.success());
-        let _ = std::process::Command::new("git")
-            .arg("--git-dir")
-            .arg(&git_path)
-            .args(["config", "--unset", "core.worktree"])
-            .output()
-            .unwrap();
+        drop(
+            std::process::Command::new("git")
+                .arg("--git-dir")
+                .arg(&git_path)
+                .args(["config", "--unset", "core.worktree"])
+                .output()
+                .unwrap(),
+        );
         self.seed_git_fixture_refs();
         self.import_git_refs();
         if let Some(head) = head {

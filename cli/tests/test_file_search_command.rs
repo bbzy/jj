@@ -170,11 +170,11 @@ fn test_file_search() {
         "--pattern=hit",
         "binfile",
     ]);
-    insta::assert_snapshot!(output.normalize_stderr_exit_status(), @r"
+    insta::assert_snapshot!(output.normalize_stderr_exit_status(), @"
     ------- stderr -------
     error: the argument '--binary-as-text' cannot be used with '--skip-binary'
 
-    Usage: jj file search --pattern <PATTERN> --binary-as-text <FILESETS>...
+    Usage: kk file search --pattern <PATTERN> --binary-as-text <FILESETS>...
 
     For more information, try '--help'.
     [EOF]
@@ -267,7 +267,7 @@ fn test_file_search_conflicts() {
 #[test]
 fn test_file_search_conflicts_binary() {
     let test_env = TestEnvironment::default();
-    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
 
     // Set up a conflict on a binary file: each parent has a different binary

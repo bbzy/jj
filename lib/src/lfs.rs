@@ -14,9 +14,7 @@
 
 //! Local Git LFS conversions. Stored Git blobs always remain pointers.
 
-use std::collections::BTreeMap;
 use std::collections::BTreeSet;
-use std::collections::HashSet;
 use std::fs;
 use std::fs::File;
 use std::io;
@@ -32,6 +30,7 @@ use std::sync::RwLock;
 
 use futures::AsyncRead;
 use futures::AsyncReadExt as _;
+use futures::StreamExt as _;
 use futures::io::AllowStdIo;
 use tempfile::NamedTempFile;
 
@@ -58,9 +57,9 @@ use crate::repo_attributes::RepositoryAttributes;
 use crate::repo_path::RepoPath;
 use crate::repo_path::RepoPathBuf;
 use crate::store::Store;
-use crate::tree_builder::TreeBuilder;
 
 const POINTER_LIMIT: u64 = 1024;
+#[cfg(test)]
 const VERSION: &str = "https://git-lfs.github.com/spec/v1";
 
 pub use jj_core::lfs_pointer::Pointer;
@@ -68,8 +67,8 @@ pub use jj_core::lfs_pointer::Pointer;
 mod gc;
 mod push;
 mod push_context;
-pub(crate) use jj_git_backend::lfs_state as state;
 pub use gc::RetainedObjects;
+pub(crate) use jj_git_backend::lfs_state as state;
 pub use push::PushObjects;
 pub use push::PushScanner;
 
@@ -185,12 +184,7 @@ impl Cache {
             size += count as u64;
         }
 
-        let pointer = Pointer {
-            oid: hash.try_finalize().map_err(io::Error::other)?,
-            size,
-            extensions: false,
-            extra_keys: BTreeMap::new(),
-        };
+        let pointer = Pointer::new(hash.try_finalize().map_err(io::Error::other)?, size);
         let path = self.object_path(&pointer);
         fs::create_dir_all(path.parent().expect("object path has parent shards"))?;
         temporary.as_file_mut().sync_all()?;
@@ -412,7 +406,8 @@ impl WorkingCopyConversion {
             if restored != values {
                 builder
                     .get_or_insert_with(|| MergedTreeBuilder::new(tree.clone()))
-                    .set_or_remove(path.clone(), restored);
+                    .set_or_remove_merge(path.clone(), restored)
+                    .map_err(io::Error::other)?;
             }
         }
 
@@ -451,7 +446,8 @@ pub async fn list_files(
         .await?
         .expect("Git backend was checked above");
     let mut entries = Vec::new();
-    for (path, value) in tree.entries_matching(&EverythingMatcher) {
+    let mut tree_entries = tree.entries_matching(&EverythingMatcher);
+    while let Some((path, value)) = tree_entries.next().await {
         let value = value.map_err(io::Error::other)?;
         if !lfs.matches(&path)? {
             continue;
@@ -564,10 +560,10 @@ pub async fn transfer(
                 WorkingCopyConversion::new(repo.store(), root, &tree, AttributeSource::Revision)
                     .await?
                     .expect("Git backend was checked above");
-            let mut manifest =
-                TreeBuilder::new(repo.store().clone(), repo.store().empty_tree_id().clone());
+            let mut manifest = MergedTreeBuilder::new(repo.store().empty_merged_tree());
             let mut count = 0;
-            for (path, value) in tree.entries_matching(&EverythingMatcher) {
+            let mut tree_entries = tree.entries_matching(&EverythingMatcher);
+            while let Some((path, value)) = tree_entries.next().await {
                 let value = value.map_err(io::Error::other)?;
                 let Some(value @ TreeValue::File { .. }) = value.as_normal() else {
                     continue;
@@ -587,7 +583,7 @@ pub async fn transfer(
                 let mut bytes = Vec::new();
                 reader.take(POINTER_LIMIT).read_to_end(&mut bytes).await?;
                 if Pointer::parse(&bytes).is_some() {
-                    manifest.set(path, value.clone());
+                    manifest.set_or_remove(path, Some(value.clone()));
                     count += 1;
                 }
             }
@@ -598,7 +594,14 @@ pub async fn transfer(
 
             // git-lfs fetch accepts tree IDs. This limits its scan to actual
             // LFS paths without adding a synthetic revision or changing refs.
-            manifest.write_tree().await.map_err(io::Error::other)?.hex()
+            manifest
+                .write_tree()
+                .await
+                .map_err(io::Error::other)?
+                .tree_ids()
+                .as_resolved()
+                .expect("manifest contains resolved files")
+                .hex()
         }
     };
     let temporary_root = std::env::var_os("TEMP_DIR")
@@ -716,7 +719,6 @@ mod tests {
     use crate::eol::EolConversionMode;
     use crate::eol::TargetEolStrategy;
     use crate::settings::UserSettings;
-    use crate::tree_merge::MergeOptions;
 
     const ABC_OID: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
 
@@ -730,12 +732,12 @@ mod tests {
             fs::create_dir(&backend_path)?;
             let store = Store::new(
                 Box::new(GitBackend::init_internal(
-                    &settings,
+                    &settings.git_backend_settings()?,
                     &backend_path,
                     gix::hash::Kind::Sha1,
                 )?),
                 crate::signing_factory::signer_from_settings(&settings)?,
-                MergeOptions::from_settings(&settings)?,
+                settings.merge_options()?,
             );
             let mut manifest = Manifest::default();
             if has_manifest {
@@ -746,26 +748,23 @@ mod tests {
             let encoded = manifest.encode()?;
             let file_path = RepoPath::from_internal_string("file")?;
             let make_tree = |contents: &str| -> crate::backend::BackendResult<MergedTree> {
-                let mut builder = TreeBuilder::new(store.clone(), store.empty_tree_id().clone());
+                let mut builder = MergedTreeBuilder::new(store.empty_merged_tree());
                 let mut entries = vec![(file_path, contents.as_bytes())];
                 if let Some(bytes) = &encoded {
                     entries.push((crate::lfs_manifest::path(), bytes));
                 }
                 for (path, mut bytes) in entries {
                     let id = store.write_file(path, &mut bytes).block_on()?;
-                    builder.set(
+                    builder.set_or_remove(
                         path.to_owned(),
-                        TreeValue::File {
+                        Some(TreeValue::File {
                             id,
                             executable: false,
                             copy_id: CopyId::placeholder(),
-                        },
+                        }),
                     );
                 }
-                Ok(MergedTree::resolved(
-                    store.clone(),
-                    builder.write_tree().block_on()?,
-                ))
+                builder.write_tree().block_on()
             };
             let tree = MergedTree::merge_no_resolve(Merge::from_removes_adds(
                 vec![(make_tree("a\nb\nc\n")?, "base".to_owned())],

@@ -26,7 +26,6 @@ use crate::backend::CommitId;
 use crate::default_backend_factories::default_working_copy_factory;
 use crate::git;
 use crate::git::GitImportOptions;
-use crate::git::GitSettings;
 use crate::git_backend::GitBackend;
 use crate::op_store::RefTarget;
 use crate::op_store::RemoteRefState;
@@ -448,15 +447,16 @@ async fn initialize(
             sync_directory(store).map_err(|err| BackendInitError(err.into()))?;
             let git = gix::ThreadSafeRepository::open(&destination)
                 .map_err(|err| BackendInitError(err.into()))?;
-            let options =
-                GitSettings::from_settings(settings).map_err(|err| BackendInitError(err.into()))?;
-            Ok(Box::new(GitBackend::init_with_repo(store, git, options)?))
+            let options = settings
+                .git_backend_settings()
+                .map_err(|err| BackendInitError(err.into()))?;
+            Ok(Box::new(GitBackend::init_with_repo(store, git, &options)?))
         },
         signer_from_settings(settings).map_err(wrap)?,
-        ReadonlyRepo::default_workspace_store_initializer(),
-        ReadonlyRepo::default_op_store_initializer(),
-        ReadonlyRepo::default_op_heads_store_initializer(),
-        ReadonlyRepo::default_index_store_initializer(),
+        crate::default_backend_factories::default_workspace_store_initializer(),
+        crate::default_backend_factories::default_op_store_initializer(),
+        crate::default_backend_factories::default_op_heads_store_initializer(),
+        crate::default_backend_factories::default_index_store_initializer(),
     )
     .await
     .map_err(wrap)?;

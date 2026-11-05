@@ -1128,7 +1128,7 @@ checksum = "0664627ab16c082ac5136a232dfef44ce0627a6cc43fca6f98e0284d3f9b1d79"
 dependencies = [
  "crossbeam",
  "libc",
- "windows-sys",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1706,9 +1706,9 @@ dependencies = [
 
 [[package]]
 name = "gix-credentials"
-version = "0.41.0"
+version = "0.42.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e3a9965e5bd5a1d75e835e4765e3900c0614878c9c9199272d6088640fecacb8"
+checksum = "8487f709886267337ee39231a5e68f3c6a4e28fd59e056fc9e66e9638941c633"
 dependencies = [
  "bstr",
  "gix-command",
@@ -1721,6 +1721,7 @@ dependencies = [
  "gix-sec",
  "gix-trace",
  "gix-url",
+ "percent-encoding",
 ]
 
 [[package]]
@@ -1954,9 +1955,9 @@ dependencies = [
 
 [[package]]
 name = "gix-negotiate"
-version = "0.36.0"
+version = "0.38.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "72c2c0f64b64f435862c73a7f14767547781d7ca145aa9b273d12c6e55b55dd9"
+checksum = "148bee10394df68d44c245e05b4c0747edf19144405c6c36a9eee29db9bb250d"
 dependencies = [
  "bitflags 2.13.2",
  "gix-commitgraph",
@@ -2041,10 +2042,10 @@ dependencies = [
  "gix-object",
  "gix-parallel",
  "gix-path",
- "gix-trace",
- "gix-utils",
  "gix-tempfile",
+ "gix-trace",
  "gix-traverse",
+ "gix-utils",
  "gix-zlib",
  "memmap2",
  "parking_lot",
@@ -2108,9 +2109,9 @@ dependencies = [
 
 [[package]]
 name = "gix-prompt"
-version = "0.18.0"
+version = "0.19.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "057ae013425704c652a8abebc8660f45e9b0175b5b40ae72516732241ad6ba94"
+checksum = "4d9650eedebb85e55577831db217403333416573356de722a040415c416f1cec"
 dependencies = [
  "gix-command",
  "gix-config-value",
@@ -2268,7 +2269,6 @@ dependencies = [
  "gix-worktree",
  "hashbrown 0.16.1",
  "portable-atomic",
- "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2923,6 +2923,7 @@ dependencies = [
  "either",
  "eyre",
  "futures 0.3.34",
+ "gix-hash",
  "globset",
  "hashbrown 0.17.1",
  "indexmap",
@@ -2938,7 +2939,9 @@ dependencies = [
  "regex",
  "sapling-renderdag",
  "serde",
+ "serde_json",
  "smallvec",
+ "tempfile",
  "test-case",
  "thiserror 2.0.21",
  "tracing",
@@ -3023,6 +3026,8 @@ dependencies = [
  "once_cell",
  "pollster",
  "prost",
+ "serde",
+ "serde_json",
  "smallvec",
  "tempfile",
  "test-case",
@@ -3037,6 +3042,7 @@ dependencies = [
  "async-trait",
  "blake2",
  "bstr",
+ "clru",
  "curl",
  "digest 0.11.3",
  "dunce",
@@ -3049,6 +3055,7 @@ dependencies = [
  "gix-glob",
  "gix-ignore",
  "gix-pack",
+ "gix-parallel",
  "globset",
  "indexmap",
  "indoc",
@@ -3074,6 +3081,7 @@ dependencies = [
  "rayon",
  "ref-cast",
  "regex",
+ "rustix",
  "rustversion",
  "serde",
  "serde_json",
@@ -3106,8 +3114,67 @@ dependencies = [
  "test-case",
  "thiserror 2.0.21",
  "tracing",
- "windows-sys",
+ "windows-sys 0.61.2",
  "winreg",
+]
+
+[[package]]
+name = "jni"
+version = "0.22.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5efd9a482cf3a427f00d6b35f14332adc7902ce91efb778580e180ff90fa3498"
+dependencies = [
+ "cfg-if",
+ "combine",
+ "jni-macros",
+ "jni-sys",
+ "log",
+ "simd_cesu8",
+ "thiserror 2.0.21",
+ "walkdir",
+ "windows-link",
+]
+
+[[package]]
+name = "jni-macros"
+version = "0.22.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a00109accc170f0bdb141fed3e393c565b6f5e072365c3bd58f5b062591560a3"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "rustc_version",
+ "simd_cesu8",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "jni-sys"
+version = "0.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c6377a88cb3910bee9b0fa88d4f42e1d2da8e79915598f65fb0c7ee14c878af2"
+dependencies = [
+ "jni-sys-macros",
+]
+
+[[package]]
+name = "jni-sys-macros"
+version = "0.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "38c0b942f458fe50cdac086d2f946512305e5631e720728f2a61aabcd47a6264"
+dependencies = [
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "jobserver"
+version = "0.1.35"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1c00acbd29eabad4a2392fa0e921c874934dbbf4194312ad20f04a0ed67a3cb3"
+dependencies = [
+ "getrandom 0.4.3",
+ "libc",
 ]
 
 [[package]]
@@ -3187,7 +3254,7 @@ dependencies = [
 
 [[package]]
 name = "kk-remote-build"
-version = "0.46.0"
+version = "0.47.1"
 dependencies = [
  "anyhow",
  "base64",
@@ -5077,7 +5144,7 @@ dependencies = [
  "cfg-if",
  "libc",
  "psm",
- "windows-sys",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

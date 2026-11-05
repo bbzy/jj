@@ -352,7 +352,15 @@ fn test_gerrit_upload_local_implicit_change_ids() {
 
     // There's no particular reason to run this with jj util exec, it's just that
     // the infra makes it easier to run this way.
-    let output = remote_dir.run_jj(["util", "exec", "--", "git", "log", "refs/for/main"]);
+    let output = remote_dir.run_jj([
+        "util",
+        "exec",
+        "--",
+        "git",
+        "--git-dir=.kk/repo/store/git",
+        "log",
+        "refs/for/main",
+    ]);
     insta::assert_snapshot!(output, @"
     commit 68b986d2eb820643b767ae219fb48128dcc2fc03
     Author: Test User <test.user@example.com>
@@ -449,7 +457,15 @@ review-url = "https://gerrit.example.com/"
 
     // There's no particular reason to run this with jj util exec, it's just that
     // the infra makes it easier to run this way.
-    let output = remote_dir.run_jj(["util", "exec", "--", "git", "log", "refs/for/main"]);
+    let output = remote_dir.run_jj([
+        "util",
+        "exec",
+        "--",
+        "git",
+        "--git-dir=.kk/repo/store/git",
+        "log",
+        "refs/for/main",
+    ]);
     insta::assert_snapshot!(output, @"
     commit b2731737e530be944c12679a86dacca2a3d3c6ad
     Author: Test User <test.user@example.com>
@@ -559,7 +575,15 @@ fn test_gerrit_upload_local_explicit_change_ids() {
 
     // There's no particular reason to run this with jj util exec, it's just that
     // the infra makes it easier to run this way.
-    let output = remote_dir.run_jj(["util", "exec", "--", "git", "log", "refs/for/main"]);
+    let output = remote_dir.run_jj([
+        "util",
+        "exec",
+        "--",
+        "git",
+        "--git-dir=.kk/repo/store/git",
+        "log",
+        "refs/for/main",
+    ]);
     insta::assert_snapshot!(output, @"
     commit b4124fc9d4694eecb4d9938cf4874cd13f1252b6
     Author: Test User <test.user@example.com>
@@ -653,7 +677,15 @@ fn test_gerrit_upload_local_mixed_change_ids() {
 
     // There's no particular reason to run this with jj util exec, it's just that
     // the infra makes it easier to run this way.
-    let output = remote_dir.run_jj(["util", "exec", "--", "git", "log", "refs/for/main"]);
+    let output = remote_dir.run_jj([
+        "util",
+        "exec",
+        "--",
+        "git",
+        "--git-dir=.kk/repo/store/git",
+        "log",
+        "refs/for/main",
+    ]);
     insta::assert_snapshot!(output, @"
     commit 015df2b1d38bdc71ae7ef24c2889100e39d34ef8
     Author: Test User <test.user@example.com>
@@ -856,14 +888,13 @@ fn test_gerrit_upload_rejected_by_remote() -> TestResult {
 #[test]
 fn test_gerrit_upload_empty_merge_commit() {
     let test_env = TestEnvironment::default();
-    test_env
-        .run_jj_in(".", ["git", "init", "--colocate", "remote"])
-        .success();
+    test_env.run_jj_in(".", ["init", "remote"]).success();
     let remote_dir = test_env.work_dir("remote");
     create_commit(&remote_dir, "base", &[]);
+    remote_dir.export_git_refs();
 
     test_env
-        .run_jj_in(".", ["git", "clone", "remote", "local"])
+        .run_jj_in(".", ["clone", "remote/.kk/repo/store/git", "local"])
         .success();
     let local_dir = test_env.work_dir("local");
 

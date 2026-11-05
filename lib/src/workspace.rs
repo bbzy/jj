@@ -310,7 +310,9 @@ impl Workspace {
     ) -> Result<Arc<ReadonlyRepo>, WorkspaceInitError> {
         let initializer: &BackendInitializer = &|settings, store_path| {
             Ok(Box::new(crate::git_backend::GitBackend::init_internal(
-                settings,
+                &settings
+                    .git_backend_settings()
+                    .map_err(BackendInitError::new)?,
                 store_path,
                 object_hash,
             )?))
@@ -321,10 +323,10 @@ impl Workspace {
             repository_path,
             initializer,
             signer_from_settings(user_settings)?,
-            ReadonlyRepo::default_workspace_store_initializer(),
-            ReadonlyRepo::default_op_store_initializer(),
-            ReadonlyRepo::default_op_heads_store_initializer(),
-            ReadonlyRepo::default_index_store_initializer(),
+            crate::default_backend_factories::default_workspace_store_initializer(),
+            crate::default_backend_factories::default_op_store_initializer(),
+            crate::default_backend_factories::default_op_heads_store_initializer(),
+            crate::default_backend_factories::default_index_store_initializer(),
         )
         .await
         .map_err(|err| match err {
@@ -358,7 +360,7 @@ impl Workspace {
             op_heads_store_initializer,
             index_store_initializer,
             working_copy_factory,
-            workspace_name,
+            workspace_name.to_owned(),
         )
         .await
     }
@@ -416,7 +418,7 @@ impl Workspace {
                 workspace_root,
                 &metadata_dir,
                 working_copy_factory,
-                workspace_name.to_owned(),
+                workspace_name.clone(),
                 None,
             )
             .await?;
