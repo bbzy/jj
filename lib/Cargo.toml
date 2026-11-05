@@ -29,6 +29,7 @@ name = "runner"
 async-trait = { workspace = true }
 blake2 = { workspace = true }
 bstr = { workspace = true }
+curl = { workspace = true, optional = true }
 digest = { workspace = true }
 dunce = { workspace = true }
 either = { workspace = true }
@@ -86,7 +87,7 @@ nix = { workspace = true, features = [ "fs" ] }
 [features]
 default = ["git"]
 git = ["dep:gix", "dep:jj-git-backend", "dep:gix-pack"]
-git-network = ["git", "gix/blocking-http-transport-curl-rustls"]
+git-network = ["git", "dep:curl", "gix/blocking-http-transport-curl-rustls"]
 watchman = ["dep:watchman_client", "dep:tokio"]
 testing = ["git", "jj-default-index/testing", "jj-git-backend/testing"]
 
