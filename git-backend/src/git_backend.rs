@@ -184,6 +184,7 @@ pub struct GitBackend {
     empty_tree_id: TreeId,
     shallow_root_ids: OnceLock<Vec<CommitId>>,
     history_state: OnceLock<crate::history::ShallowState>,
+    history_view: OnceLock<crate::history::HistoryView>,
     extra_metadata_store: TableStore,
     cached_extra_metadata: Mutex<Option<Arc<ReadonlyTable>>>,
     pub(crate) lfs_state: once_cell::sync::OnceCell<Mutex<crate::lfs_state::State>>,
@@ -279,6 +280,7 @@ impl GitBackend {
             empty_tree_id,
             shallow_root_ids: OnceLock::new(),
             history_state: OnceLock::new(),
+            history_view: OnceLock::new(),
             extra_metadata_store,
             cached_extra_metadata: Mutex::new(None),
             lfs_state: once_cell::sync::OnceCell::new(),
@@ -422,8 +424,21 @@ impl GitBackend {
     /// Returns this store's consistent view of independently missing edges.
     pub fn history_state(&self) -> BackendResult<&crate::history::ShallowState> {
         self.history_state.get_or_try_init(|| {
+            self.history_view()?
+                .full_state()
+                .map_err(|err| BackendError::Other(err.into()))
+        })
+    }
+
+    /// Returns the parent projection without constructing maintenance-only IDs.
+    pub fn history_graph(&self) -> BackendResult<Option<&crate::history::HistoryGraph>> {
+        Ok(self.history_view()?.graph.as_ref())
+    }
+
+    fn history_view(&self) -> BackendResult<&crate::history::HistoryView> {
+        self.history_view.get_or_try_init(|| {
             let path = self.git_repo_path().parent().unwrap().parent().unwrap();
-            let state = crate::history::ShallowState::load(path)
+            let state = crate::history::HistoryView::load(path)
                 .map_err(|err| BackendError::Other(err.into()))?;
             if state.graph.is_none()
                 && fs::read(path.join("store/type")).ok().as_deref()
@@ -456,7 +471,7 @@ impl GitBackend {
 
     /// Missing original parents in their original order.
     pub fn missing_parent_ids(&self, id: &CommitId) -> BackendResult<Vec<CommitId>> {
-        if let Some(graph) = &self.history_state()?.graph {
+        if let Some(graph) = self.history_graph()? {
             let Some(missing) = graph.missing.get(&id.hex()) else {
                 return Ok(Vec::new());
             };
@@ -476,7 +491,7 @@ impl GitBackend {
     }
 
     fn project_parents(&self, id: &CommitId, commit: &mut Commit) -> BackendResult<()> {
-        if let Some(graph) = &self.history_state()?.graph
+        if let Some(graph) = self.history_graph()?
             && let Some(missing) = graph.missing.get(&id.hex())
         {
             if missing
@@ -589,7 +604,7 @@ impl GitBackend {
             &table_lock,
             &head_ids,
             self.shallow_root_ids(&locked_repo)?,
-            self.history_state()?.graph.as_ref(),
+            self.history_graph()?,
         )?;
         self.save_extra_metadata_table(mut_table, &table_lock)
     }
@@ -1200,7 +1215,7 @@ impl Backend for GitBackend {
             repo_path,
             shallow_boundary_ids: self.shallow_boundary_ids()?,
             history_graph: serde_json::to_vec(
-                &serde_json::to_value(&self.history_state()?.graph)
+                &serde_json::to_value(self.history_graph()?)
                     .map_err(|err| BackendError::Other(err.into()))?,
             )
             .map_err(|err| BackendError::Other(err.into()))?,
@@ -1212,7 +1227,7 @@ impl Backend for GitBackend {
     }
 
     fn missing_parent_ids(&self, id: &CommitId) -> BackendResult<Vec<CommitId>> {
-        if self.history_state()?.graph.is_some() {
+        if self.history_graph()?.is_some() {
             Self::missing_parent_ids(self, id)
         } else {
             Ok(Vec::new())
@@ -1221,9 +1236,7 @@ impl Backend for GitBackend {
 
     fn has_incomplete_history(&self) -> BackendResult<bool> {
         Ok(self
-            .history_state()?
-            .graph
-            .as_ref()
+            .history_graph()?
             .is_some_and(|graph| !graph.missing.is_empty()))
     }
 
@@ -1377,7 +1390,16 @@ impl Backend for GitBackend {
         Ok(Tree::from_sorted_entries(entries))
     }
 
-    async fn write_tree(&self, _path: &RepoPath, contents: &Tree) -> BackendResult<TreeId> {
+    async fn write_tree(&self, path: &RepoPath, contents: &Tree) -> BackendResult<TreeId> {
+        self.write_tree_with_base(path, contents, None).await
+    }
+
+    async fn write_tree_with_base(
+        &self,
+        _path: &RepoPath,
+        contents: &Tree,
+        base: Option<&TreeId>,
+    ) -> BackendResult<TreeId> {
         // Tree entries to be written must be sorted by Entry::filename(), which
         // is slightly different from the order of our backend::Tree.
         let entries = contents
@@ -1431,7 +1453,7 @@ impl Backend for GitBackend {
             })?;
         let oid = oid.detach();
         drop(locked_repo);
-        crate::lfs_state::record_tree(self, oid, contents);
+        crate::lfs_state::record_tree(self, oid, contents, base);
         Ok(TreeId::from_bytes(oid.as_bytes()))
     }
 
@@ -1451,7 +1473,7 @@ impl Backend for GitBackend {
                 .try_find_object(git_commit_id)
                 .map_err(|err| to_read_object_err(err, id))?
                 .ok_or_else(|| not_found_err(id))?;
-            let is_shallow = self.history_state()?.graph.is_none()
+            let is_shallow = self.history_graph()?.is_none()
                 && self.shallow_root_ids(&locked_repo)?.contains(id);
             commit_from_git_without_root_parent(id, &git_object, is_shallow)?
         };
@@ -1725,7 +1747,7 @@ impl Backend for GitBackend {
             .filter(|id| *id != &self.root_commit_id)
             .cloned()
             .collect_vec();
-        if let Some(graph) = &self.history_state()?.graph {
+        if let Some(graph) = self.history_graph()? {
             for (child, missing) in &graph.missing {
                 let id = CommitId::try_from_hex(child).expect("validated graph ID");
                 let raw = git_repo

@@ -2286,8 +2286,13 @@ to the current parents may contain changes from multiple commits.
         config: &SnapshotConfig,
     ) -> Result<SnapshotStats, RunnerError> {
         #[cfg(feature = "git")]
+        let submodule_task = crate::commands::submodule::prepare_submodule_observation(self)
+            .await
+            .map_err(|err| CliEventSinkError(err.into()))?;
+        let locked_wc = self.workspace.working_copy().start_mutation().await;
+        #[cfg(feature = "git")]
         let (submodule_observations, mut submodule_states) =
-            crate::commands::submodule::observe_submodules(ui, self)
+            crate::commands::submodule::finish_submodule_observation(submodule_task, ui, self)
                 .await
                 .map_err(|err| CliEventSinkError(err.into()))?;
         #[cfg(feature = "git")]
@@ -2297,7 +2302,7 @@ to the current parents may contain changes from multiple commits.
         let options = config.snapshot_options();
 
         // Compare working-copy tree and operation with repo's, and reload as needed.
-        let mut locked_ws = self.workspace.start_working_copy_mutation().await?;
+        let mut locked_ws = LockedWorkspace::new(&mut self.workspace, locked_wc?);
 
         let Some((repo, wc_commit)) =
             handle_stale_working_copy(locked_ws.locked_wc(), repo, &workspace_name).await?
