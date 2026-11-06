@@ -74,6 +74,7 @@ tracing = { workspace = true }
 watchman_client = { workspace = true, optional = true }
 
 [dev-dependencies]
+rusqlite = { workspace = true }
 eyre = { workspace = true }
 indoc = { workspace = true }
 insta = { workspace = true }

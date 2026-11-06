@@ -38,6 +38,7 @@ thiserror = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
+rusqlite = { workspace = true }
 bstr = { workspace = true }
 eyre = { workspace = true }
 indoc = { workspace = true }
