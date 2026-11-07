@@ -1189,6 +1189,51 @@ pub struct WorkspaceCommandEnvironment {
     template_aliases_map: TemplateAliasesMap,
 }
 
+#[cfg(feature = "git")]
+pub(crate) fn base_ignores_for_workspace(
+    command: &CommandHelper,
+    workspace_root: &Path,
+    store: &Store,
+) -> Result<Arc<GitIgnoreFile>, GitIgnoreError> {
+    let get_excludes_file_path = |config: &gix::config::File| -> Option<PathBuf> {
+        // TODO: maybe use path() and interpolate(), which can process non-utf-8
+        // path on Unix.
+        if let Some(value) = config.string("core.excludesFile") {
+            let home_dir = command.config_env().home_dir();
+            let path = str::from_utf8(&value)
+                .ok()
+                .map(|value| jj_lib::file_util::expand_home_path(value, home_dir))?;
+            // The configured path is usually absolute, but if it's relative,
+            // the "git" command would read the file at the work-tree directory.
+            Some(workspace_root.join(path))
+        } else {
+            xdg_config_home().map(|x| x.join("git").join("ignore"))
+        }
+    };
+
+    fn xdg_config_home() -> Option<PathBuf> {
+        if let Ok(x) = std::env::var("XDG_CONFIG_HOME")
+            && !x.is_empty()
+        {
+            return Some(PathBuf::from(x));
+        }
+        etcetera::home_dir().ok().map(|home| home.join(".config"))
+    }
+
+    let mut git_ignores = GitIgnoreFile::empty();
+    if let Ok(git_backend) = jj_lib::git::get_git_backend(store) {
+        let git_repo = git_backend.git_repo();
+        if let Some(excludes_file_path) = get_excludes_file_path(&git_repo.config_snapshot()) {
+            git_ignores = git_ignores.chain_with_file(RepoPath::root(), excludes_file_path)?;
+        }
+    } else if let Ok(git_config) = gix::config::File::from_globals()
+        && let Some(excludes_file_path) = get_excludes_file_path(&git_config)
+    {
+        git_ignores = git_ignores.chain_with_file(RepoPath::root(), excludes_file_path)?;
+    }
+    Ok(git_ignores)
+}
+
 impl WorkspaceCommandEnvironment {
     #[instrument(skip_all)]
     fn new(ui: &Ui, command: &CommandHelper, workspace: &Workspace) -> Result<Self, CommandError> {
@@ -1311,43 +1356,7 @@ impl WorkspaceCommandEnvironment {
     #[cfg(feature = "git")]
     #[instrument(skip_all)]
     pub fn base_ignores(&self, store: &Store) -> Result<Arc<GitIgnoreFile>, GitIgnoreError> {
-        let get_excludes_file_path = |config: &gix::config::File| -> Option<PathBuf> {
-            // TODO: maybe use path() and interpolate(), which can process non-utf-8
-            // path on Unix.
-            if let Some(value) = config.string("core.excludesFile") {
-                let home_dir = self.command.config_env().home_dir();
-                let path = str::from_utf8(&value)
-                    .ok()
-                    .map(|value| jj_lib::file_util::expand_home_path(value, home_dir))?;
-                // The configured path is usually absolute, but if it's relative,
-                // the "git" command would read the file at the work-tree directory.
-                Some(self.workspace_root().join(path))
-            } else {
-                xdg_config_home().map(|x| x.join("git").join("ignore"))
-            }
-        };
-
-        fn xdg_config_home() -> Option<PathBuf> {
-            if let Ok(x) = std::env::var("XDG_CONFIG_HOME")
-                && !x.is_empty()
-            {
-                return Some(PathBuf::from(x));
-            }
-            etcetera::home_dir().ok().map(|home| home.join(".config"))
-        }
-
-        let mut git_ignores = GitIgnoreFile::empty();
-        if let Ok(git_backend) = jj_lib::git::get_git_backend(store) {
-            let git_repo = git_backend.git_repo();
-            if let Some(excludes_file_path) = get_excludes_file_path(&git_repo.config_snapshot()) {
-                git_ignores = git_ignores.chain_with_file(RepoPath::root(), excludes_file_path)?;
-            }
-        } else if let Ok(git_config) = gix::config::File::from_globals()
-            && let Some(excludes_file_path) = get_excludes_file_path(&git_config)
-        {
-            git_ignores = git_ignores.chain_with_file(RepoPath::root(), excludes_file_path)?;
-        }
-        Ok(git_ignores)
+        base_ignores_for_workspace(&self.command, self.workspace_root(), store)
     }
 
     pub fn template_aliases_map(&self) -> &TemplateAliasesMap {
@@ -1539,12 +1548,35 @@ pub struct WorkspaceCommandHelper {
     op_summary_template_text: String,
     may_snapshot_working_copy: bool,
     may_update_working_copy: bool,
+    #[cfg(feature = "git")]
+    snapshotted_submodules: BTreeMap<RepoPathBuf, CommitId>,
+    #[cfg(all(feature = "git", feature = "watchman"))]
+    pub(crate) shared_watchman_query:
+        Option<Arc<crate::commands::submodule::snapshot::SharedQuery>>,
 }
 
 impl WorkspaceCommandHelper {
     #[instrument(skip_all)]
     fn new(
         ui: &Ui,
+        workspace: Workspace,
+        repo: Arc<ReadonlyRepo>,
+        env: WorkspaceCommandEnvironment,
+        options: RunnerOptions,
+        may_snapshot_working_copy: bool,
+    ) -> Result<Self, CommandError> {
+        let helper =
+            Self::new_for_snapshot(workspace, repo, env, options, may_snapshot_working_copy)?;
+        // Parse summary templates before commands that may display them.
+        helper.parse_operation_template(ui, &helper.op_summary_template_text)?;
+        helper.parse_commit_template(ui, &helper.commit_summary_template_text)?;
+        helper.parse_commit_template(ui, SHORT_CHANGE_ID_TEMPLATE_TEXT)?;
+        Ok(helper)
+    }
+
+    /// Snapshot-only children never render summary templates. Keep their
+    /// construction independent of presentation and its revision queries.
+    fn new_for_snapshot(
         workspace: Workspace,
         repo: Arc<ReadonlyRepo>,
         env: WorkspaceCommandEnvironment,
@@ -1565,12 +1597,11 @@ impl WorkspaceCommandHelper {
             op_summary_template_text,
             may_snapshot_working_copy,
             may_update_working_copy,
+            #[cfg(feature = "git")]
+            snapshotted_submodules: BTreeMap::new(),
+            #[cfg(all(feature = "git", feature = "watchman"))]
+            shared_watchman_query: None,
         };
-        // Parse commit_summary template early to report error before starting
-        // mutable operation.
-        helper.parse_operation_template(ui, &helper.op_summary_template_text)?;
-        helper.parse_commit_template(ui, &helper.commit_summary_template_text)?;
-        helper.parse_commit_template(ui, SHORT_CHANGE_ID_TEMPLATE_TEXT)?;
         Ok(helper)
     }
 
@@ -1610,13 +1641,21 @@ impl WorkspaceCommandHelper {
     /// Snapshots the working copy if allowed.
     #[instrument(skip_all)]
     pub async fn maybe_snapshot(&mut self, ui: &Ui) -> Result<(), CommandError> {
+        self.maybe_snapshot_with_base_ignores(ui).await?;
+        Ok(())
+    }
+
+    pub(crate) async fn maybe_snapshot_with_base_ignores(
+        &mut self,
+        ui: &Ui,
+    ) -> Result<Option<Arc<GitIgnoreFile>>, CommandError> {
         if !self.may_snapshot_working_copy {
-            return Ok(());
+            return Ok(None);
         }
         let config = self.load_snapshot_config(ui)?;
         let stats = self.snapshot_impl(ui, &config).await?;
         print_snapshot_stats(ui, &stats, self.env().path_converter())?;
-        Ok(())
+        Ok(Some(config.base_ignores))
     }
 
     pub fn repo(&self) -> &Arc<ReadonlyRepo> {
@@ -1641,6 +1680,16 @@ impl WorkspaceCommandHelper {
     }
 
     #[cfg(feature = "git")]
+    pub(crate) fn snapshotted_submodule(&self, path: &RepoPathBuf) -> Option<&CommitId> {
+        self.snapshotted_submodules.get(path)
+    }
+
+    #[cfg(feature = "git")]
+    pub(crate) fn clear_snapshotted_submodules(&mut self) {
+        self.snapshotted_submodules.clear();
+    }
+
+    #[cfg(feature = "git")]
     pub(crate) async fn child_workspace_helper(
         &self,
         ui: &Ui,
@@ -1649,6 +1698,21 @@ impl WorkspaceCommandHelper {
         let command = &self.env.command;
         let (settings, _) = command.settings_for_new_workspace(ui, root)?;
         let workspace = command.load_workspace_at(root, &settings)?;
+        let env = command.workspace_environment(ui, &workspace)?;
+        self.child_workspace_helper_from_workspace(ui, root, workspace, env, None, false)
+            .await
+    }
+
+    #[cfg(feature = "git")]
+    pub(crate) async fn child_workspace_helper_from_workspace(
+        &self,
+        ui: &Ui,
+        root: &Path,
+        workspace: Workspace,
+        env: WorkspaceCommandEnvironment,
+        loaded_repo: Option<Arc<ReadonlyRepo>>,
+        snapshot_only: bool,
+    ) -> Result<Self, CommandError> {
         if workspace.workspace_root() != root
             || (workspace.repo_path() != workspace.metadata_dir().join("repo")
                 && !workspace
@@ -1659,7 +1723,9 @@ impl WorkspaceCommandHelper {
                 "Submodules require an internal kk repository owned by this workspace.",
             ));
         }
-        let repo = if self.may_snapshot_working_copy {
+        let repo = if let Some(repo) = loaded_repo {
+            repo
+        } else if self.may_snapshot_working_copy {
             workspace.repo_loader().load_at_head(None).await?
         } else {
             // Read-only parent commands must not reconcile child operation heads.
@@ -1669,7 +1735,31 @@ impl WorkspaceCommandHelper {
                 .await?;
             workspace.repo_loader().load_at(&operation).await?
         };
-        command.for_workable_repo(ui, workspace, repo)
+        let options = self.env.command.runner_options();
+        #[cfg_attr(not(feature = "watchman"), expect(unused_mut))]
+        let mut child = if snapshot_only {
+            Self::new_for_snapshot(
+                workspace,
+                repo,
+                env,
+                options,
+                self.may_snapshot_working_copy,
+            )?
+        } else {
+            Self::new(
+                ui,
+                workspace,
+                repo,
+                env,
+                options,
+                self.may_snapshot_working_copy,
+            )?
+        };
+        #[cfg(feature = "watchman")]
+        if snapshot_only {
+            child.shared_watchman_query = self.shared_watchman_query.clone();
+        }
+        Ok(child)
     }
 
     #[cfg(feature = "git")]
@@ -2288,16 +2378,45 @@ to the current parents may contain changes from multiple commits.
         Err(error)
     }
 
-    #[instrument(skip_all)]
     async fn snapshot_working_copy(
         &mut self,
         ui: &Ui,
         config: &SnapshotConfig,
     ) -> Result<SnapshotStats, RunnerError> {
+        #[cfg(all(feature = "git", feature = "watchman"))]
+        let owner = self.shared_watchman_query.is_none();
+        let result = self.snapshot_working_copy_inner(ui, config).await;
+        #[cfg(all(feature = "git", feature = "watchman"))]
+        if owner
+            && let Some(query) = self.shared_watchman_query.take()
+            && result.is_ok()
+        {
+            query.publish(self).await;
+        }
+        result
+    }
+
+    #[instrument(skip_all)]
+    async fn snapshot_working_copy_inner(
+        &mut self,
+        ui: &Ui,
+        config: &SnapshotConfig,
+    ) -> Result<SnapshotStats, RunnerError> {
+        #[cfg(feature = "git")]
+        self.snapshotted_submodules.clear();
         #[cfg(feature = "git")]
         let submodule_task = crate::commands::submodule::prepare_submodule_observation(self)
             .await
             .map_err(|err| CliEventSinkError(err.into()))?;
+        #[cfg(all(feature = "git", feature = "watchman"))]
+        if self.shared_watchman_query.is_none() && submodule_task.has_candidates() {
+            self.shared_watchman_query =
+                crate::commands::submodule::snapshot::SharedQuery::start(self).await;
+        }
+        #[cfg(all(feature = "git", feature = "watchman"))]
+        if let Some(query) = &self.shared_watchman_query {
+            query.prepare(self);
+        }
         let locked_wc = self.workspace.working_copy().start_mutation().await;
         #[cfg(feature = "git")]
         let (submodule_observations, mut submodule_states) =
@@ -2334,18 +2453,23 @@ to the current parents may contain changes from multiple commits.
                 Some(TreeValue::GitSubmodule(id)) if *id == observation.expected
             );
             if is_expected {
-                if let Some(state) = submodule_states
+                self.snapshotted_submodules
+                    .insert(observation.path.clone(), observation.actual.clone());
+                if let Some(mut state) = submodule_states
                     .modules
                     .get_mut(observation.path.as_internal_file_string())
                 {
-                    state.observed_change = Some(observation.change_id);
-                    submodule_states_changed = true;
-                    if observation.switched_change {
+                    if state.observed_change.as_ref() != Some(&observation.change_id) {
+                        state.observed_change = Some(observation.change_id);
+                        submodule_states_changed = true;
+                    }
+                    if observation.actual != observation.expected {
                         state.recorded = Some(observation.actual.hex());
+                        submodule_states_changed = true;
                     }
                 }
 
-                if observation.switched_change && observation.actual != observation.expected {
+                if observation.actual != observation.expected {
                     submodule_updates.push((observation.path, observation.actual));
                 }
             }
@@ -2437,6 +2561,12 @@ to the current parents may contain changes from multiple commits.
             locked_ws
                 .finish(self.user_repo.repo.op_id().clone())
                 .await?;
+        }
+        #[cfg(all(feature = "git", feature = "watchman"))]
+        if self.options.integrate_operation
+            && let Some(query) = &self.shared_watchman_query
+        {
+            query.mark_snapshotted(self.workspace_root());
         }
         Ok(stats)
     }
