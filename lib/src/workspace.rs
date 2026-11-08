@@ -96,7 +96,7 @@ pub enum WorkspaceInitError {
 
 #[derive(Error, Debug)]
 pub enum WorkspaceLoadError {
-    #[error("kk does not support workspaces containing a .git directory or worktree file")]
+    #[error("kk does not support sharing its internal Git store with a Git working directory")]
     GitWorkingDirectory,
     #[error("The repo appears to no longer be at {0}")]
     RepoDoesNotExist(PathBuf),
@@ -140,21 +140,7 @@ pub struct Workspace {
     working_copy: Box<dyn WorkingCopy>,
 }
 
-/// Whether Git metadata is a marked KK compatibility view.
-pub fn has_virtual_git(root: &Path) -> bool {
-    is_virtual_git_metadata(&root.join(".git"))
-}
-
-/// Validate a generated view or its recovery directory without following symlinks.
-pub fn is_virtual_git_metadata(metadata: &Path) -> bool {
-    if !metadata.symlink_metadata().is_ok_and(|m| m.is_dir()) {
-        return false;
-    }
-    let marker = metadata.join("kk-virtual.toml");
-    marker.symlink_metadata().is_ok_and(|m| m.is_file())
-}
-
-/// Whether a workspace contains Git metadata that prevents kk initialization or loading.
+/// Whether a workspace contains Git metadata.
 pub fn has_git_repository(workspace_root: &Path) -> bool {
     let git_path = workspace_root.join(".git");
     if git_path.is_dir() {
@@ -165,10 +151,6 @@ pub fn has_git_repository(workspace_root: &Path) -> bool {
 }
 
 fn create_metadata_dir(workspace_root: &Path) -> Result<PathBuf, WorkspaceInitError> {
-    if has_git_repository(workspace_root) {
-        return Err(WorkspaceInitError::GitWorkingDirectory);
-    }
-
     // Preserve foreign Jujutsu metadata when initializing a destination.
     for name in [METADATA_DIR, ".jj"] {
         let path = workspace_root.join(name);
@@ -288,10 +270,6 @@ impl Workspace {
         workspace_name: &WorkspaceName,
         object_hash: gix::hash::Kind,
     ) -> Result<(Self, Arc<ReadonlyRepo>), WorkspaceInitError> {
-        if has_git_repository(workspace_root) {
-            return Err(WorkspaceInitError::GitWorkingDirectory);
-        }
-
         let backend_initializer: &BackendInitializer = &|settings, store_path| {
             let git_settings = settings
                 .git_backend_settings()
@@ -489,10 +467,6 @@ impl Workspace {
         workspace_name: WorkspaceNameBuf,
         operation_workspace_name: Option<&WorkspaceName>,
     ) -> Result<(Self, Arc<ReadonlyRepo>), WorkspaceInitError> {
-        if has_git_repository(workspace_root) {
-            return Err(WorkspaceInitError::GitWorkingDirectory);
-        }
-
         let metadata_dir = create_metadata_dir(workspace_root)?;
 
         let repo_dir = dunce::canonicalize(repo_path).context(repo_path)?;
@@ -539,9 +513,6 @@ impl Workspace {
         working_copy_factory: &dyn WorkingCopyFactory,
         workspace_name: WorkspaceNameBuf,
     ) -> Result<Self, WorkspaceInitError> {
-        if has_git_repository(workspace_root) {
-            return Err(WorkspaceInitError::GitWorkingDirectory);
-        }
         let metadata_dir = create_metadata_dir(workspace_root)?;
         let repo_dir = dunce::canonicalize(repo_path).context(repo_path)?;
         let pointer = file_util::relative_path(&metadata_dir, &repo_dir);
@@ -829,12 +800,19 @@ impl WorkspaceLoader for DefaultWorkspaceLoader {
             }));
         }
 
-        if has_git_repository(&self.workspace_root) && !has_virtual_git(&self.workspace_root) {
-            return Err(WorkspaceLoadError::GitWorkingDirectory);
-        }
-
         let repo_loader =
             RepoLoader::init_from_file_system(user_settings, &self.repo_path, store_factories)?;
+        #[cfg(feature = "git")]
+        if let Ok(backend) = crate::git::get_git_backend(repo_loader.store())
+            && let Ok(git) = gix::open_opts(
+                self.workspace_root.join(".git"),
+                gix::open::Options::default().open_path_as_is(true),
+            )
+            && let Ok(common) = dunce::canonicalize(git.common_dir())
+            && common == backend.git_repo_path()
+        {
+            return Err(WorkspaceLoadError::GitWorkingDirectory);
+        }
         let working_copy_factory = get_working_copy_factory(self, working_copy_factories)?;
         let working_copy = working_copy_factory.load_working_copy(
             repo_loader.store().clone(),
