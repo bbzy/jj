@@ -94,6 +94,11 @@ impl Cache {
         Ok(Self { root })
     }
 
+    /// Storage dependency used before retiring a containing native repository.
+    pub(crate) fn storage_directory(&self) -> &Path {
+        &self.root
+    }
+
     /// Returns the git-lfs-compatible sharded path for a payload.
     pub fn object_path(&self, pointer: &Pointer) -> PathBuf {
         let hex = pointer.oid.to_string();

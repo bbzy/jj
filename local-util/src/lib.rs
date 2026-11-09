@@ -24,6 +24,7 @@
 
 pub mod file_util;
 pub mod lock;
+pub mod metadata;
 pub mod stacked_table;
 pub mod subprocess_util;
 

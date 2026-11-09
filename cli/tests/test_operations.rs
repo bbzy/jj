@@ -13,7 +13,6 @@
 // limitations under the License.
 
 use std::path::Path;
-use std::path::PathBuf;
 
 use itertools::Itertools as _;
 use regex::Regex;
@@ -1133,18 +1132,11 @@ fn test_op_corrupted_operation_file() -> TestResult {
     let test_env = TestEnvironment::default();
     test_env.run_jj_in(".", ["init", "repo"]).success();
     let work_dir = test_env.work_dir("repo");
-    let op_store_path = work_dir
-        .root()
-        .join(PathBuf::from_iter([".kk", "repo", "op_store"]));
-
     let op_id = work_dir.current_operation_id();
     insta::assert_snapshot!(op_id, @"f63ee16f95539ec5bda4a7178aa3ace2bf594719aa2cc3410cfc4d070cb31ae31225bef146eb2428baf760180976c936cd60891e7a9087e6836d3a315fe81030");
 
-    let op_file_path = op_store_path.join("operations").join(&op_id);
-    assert!(op_file_path.exists());
-
     // truncated
-    std::fs::write(&op_file_path, b"")?;
+    crate::common::owner_metadata::corrupt_operation(work_dir.root(), &op_id, b"");
     let output = work_dir.run_jj(["op", "log"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------
@@ -1157,7 +1149,7 @@ fn test_op_corrupted_operation_file() -> TestResult {
     ");
 
     // undecodable
-    std::fs::write(&op_file_path, b"\0")?;
+    crate::common::owner_metadata::corrupt_operation(work_dir.root(), &op_id, b"\0");
     let output = work_dir.run_jj(["op", "log"]);
     insta::assert_snapshot!(output, @"
     ------- stderr -------

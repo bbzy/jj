@@ -307,6 +307,8 @@ pub struct CommandHelper {
 
 struct CommandHelperData {
     repository_locks: std::cell::RefCell<HashMap<PathBuf, std::fs::File>>,
+    released_repository_paths: std::cell::RefCell<BTreeSet<PathBuf>>,
+    owner_workspace_lock: std::cell::RefCell<Option<jj_lib::lock::FileLock>>,
     app: Command,
     cwd: PathBuf,
     string_args: Vec<String>,
@@ -326,16 +328,141 @@ struct CommandHelperData {
 }
 
 impl CommandHelper {
-    /// Detached remote-build phases reopen all repositories between operations.
-    /// Release their locks before another process imports or runs a build command.
-    #[cfg(all(feature = "git", any(target_os = "linux", target_os = "macos")))]
+    #[cfg(feature = "git")]
+    pub(crate) async fn init_owner_workspace(
+        &self,
+        settings: &UserSettings,
+        root: &Path,
+        name: &WorkspaceName,
+        hash: gix::hash::Kind,
+    ) -> Result<(Workspace, Arc<ReadonlyRepo>), CommandError> {
+        Ok(Workspace::init_owned_internal_git(
+            settings,
+            root,
+            name,
+            hash,
+            &self.data.store_factories,
+        )
+        .await?)
+    }
+
+    #[cfg(feature = "git")]
+    fn owner_write_intent(&self) -> bool {
+        let Some((name, args)) = self.data.matches.subcommand() else {
+            return false;
+        };
+        let mut leaf = args;
+        while let Some((_, nested)) = leaf.subcommand() {
+            leaf = nested;
+        }
+        if leaf
+            .try_get_one::<bool>("dry_run")
+            .ok()
+            .flatten()
+            .copied()
+            .unwrap_or(false)
+        {
+            return false;
+        }
+        let nested = args.subcommand_name();
+        if matches!(name, "root" | "version" | "help" | "config")
+            || (name == "workspace" && nested == Some("root"))
+            || (name == "util" && nested == Some("backend"))
+            || (name == "lfs" && nested == Some("list"))
+            || (name == "debug"
+                && matches!(
+                    nested,
+                    Some("index" | "object" | "working-copy" | "stacked-table" | "template")
+                ))
+        {
+            return false;
+        }
+        let reads = matches!(
+            name,
+            "log" | "diff" | "show" | "status" | "evolog" | "interdiff"
+        ) || matches!(
+            (name, nested),
+            ("operation", Some("log" | "show" | "diff"))
+                | ("file", Some("list" | "show" | "annotate"))
+                | (
+                    "bookmark" | "tag" | "remote" | "workspace" | "submodule",
+                    Some("list")
+                )
+                | ("sparse", Some("list"))
+                | (
+                    "debug",
+                    Some(
+                        "copy-detection"
+                            | "fileset"
+                            | "index-changed-paths"
+                            | "local-working-copy"
+                            | "revset"
+                            | "tree"
+                    )
+                )
+        );
+        !reads
+            || (!self.data.global_args.ignore_working_copy
+                && self.data.global_args.at_operation.is_none())
+    }
+
+    /// Release locks before running a subprocess that may itself use KK. The
+    /// caller must reopen its workspace before performing another operation.
     pub(crate) fn release_repository_locks(&self) {
-        self.data.repository_locks.borrow_mut().clear();
+        self.data.owner_workspace_lock.borrow_mut().take();
+        let mut locks = self.data.repository_locks.borrow_mut();
+        self.data
+            .released_repository_paths
+            .borrow_mut()
+            .extend(locks.keys().cloned());
+        locks.clear();
+    }
+
+    /// Publishes a completed transaction that must survive a later command error.
+    /// Repository locks remain held so the caller can continue using its helpers.
+    pub(crate) fn publish_repository_metadata(&self) -> Result<(), CommandError> {
+        self.data
+            .store_factories
+            .finish_owner_metadata(true)
+            .map_err(|error| user_error_with_message("Cannot publish repository metadata", error))
+    }
+
+    /// Publishes the completed phase, including checkout metadata, before an
+    /// external evaluator can start another KK operation in this workspace.
+    pub(crate) fn finish_repository_phase(&self) -> Result<(), CommandError> {
+        self.publish_repository_metadata()?;
+        self.release_repository_locks();
+        Ok(())
+    }
+
+    fn is_snapshot_import_command(&self) -> bool {
+        self.data
+            .matches
+            .subcommand_matches("bundle")
+            .is_some_and(|matches| {
+                matches!(
+                    matches.subcommand_name(),
+                    Some("apply" | "sync-receive" | "sync-from")
+                )
+            })
+            || matches!(
+                self.data.matches.subcommand_name(),
+                Some("rbuild" | "sync-from-git")
+            )
+            || self
+                .data
+                .matches
+                .subcommand_matches("fetch")
+                .is_some_and(|matches| {
+                    matches.get_flag("snapshot")
+                        || matches.get_one::<u32>("depth").is_some()
+                        || matches.get_many::<String>("commits").is_some()
+                })
     }
 
     // Hold the lock for the whole command, including snapshot and transaction
     // publication. Multiple workspaces in one command share the same lock.
-    fn lock_repository(&self, path: &Path) -> Result<(), CommandError> {
+    pub(crate) fn lock_repository(&self, path: &Path) -> Result<(), CommandError> {
         self.lock_repository_impl(path, false)
     }
 
@@ -349,31 +476,33 @@ impl CommandHelper {
             .matches
             .subcommand_matches("fetch")
             .is_some_and(|matches| matches.get_flag("unshallow"));
-        let snapshot_import =
-            self.data
-                .matches
-                .subcommand_matches("bundle")
-                .is_some_and(|matches| {
-                    matches!(
-                        matches.subcommand_name(),
-                        Some("apply" | "sync-receive" | "sync-from")
-                    )
-                })
-                || matches!(
-                    self.data.matches.subcommand_name(),
-                    Some("rbuild" | "sync-from-git")
-                )
-                || self
-                    .data
-                    .matches
-                    .subcommand_matches("fetch")
-                    .is_some_and(|matches| {
-                        matches.get_flag("snapshot")
-                            || matches.get_one::<u32>("depth").is_some()
-                            || matches.get_many::<String>("commits").is_some()
-                    });
+        let snapshot_import = self.is_snapshot_import_command();
+        let workspace_maintenance = self
+            .data
+            .matches
+            .subcommand_matches("workspace")
+            .is_some_and(|matches| matches!(matches.subcommand_name(), Some("prune" | "repair")));
+        #[cfg(feature = "git")]
+        let owner_migration = !read_only
+            && self.owner_write_intent()
+            && (jj_lib::migration::owner::pending(&path)
+                || (!workspace_maintenance
+                    && std::fs::read_to_string(path.join("store/type"))
+                        .ok()
+                        .is_some_and(|marker| {
+                            jj_lib::migration::owner::is_legacy_backend(&marker)
+                        })
+                    && jj_lib::migration::owner::root_repository(&path).map_err(|error| {
+                        user_error_with_message("Cannot resolve metadata owner", error)
+                    })? == path
+                    && !jj_lib::migration::owner::maintenance_pending(&path).map_err(
+                        |error| user_error_with_message("Cannot inspect legacy maintenance", error),
+                    )?));
+        #[cfg(not(feature = "git"))]
+        let owner_migration = false;
         let mut locks = self.data.repository_locks.borrow_mut();
-        if !locks.contains_key(&path) {
+        let new_phase = !locks.contains_key(&path);
+        if new_phase {
             let lock = std::fs::OpenOptions::new()
                 .read(true)
                 .write(!read_only)
@@ -389,19 +518,18 @@ impl CommandHelper {
                         err.into()
                     }
                 })?;
-            let workspace_maintenance = self
-                .data
-                .matches
-                .subcommand_matches("workspace")
-                .is_some_and(|matches| {
-                    matches!(matches.subcommand_name(), Some("prune" | "repair"))
-                });
             let gc = self
                 .data
                 .matches
                 .subcommand_matches("util")
                 .is_some_and(|matches| matches.subcommand_name() == Some("gc"));
-            let result = if shallow || workspace_maintenance || unshallow || snapshot_import || gc {
+            let result = if shallow
+                || workspace_maintenance
+                || unshallow
+                || snapshot_import
+                || gc
+                || owner_migration
+            {
                 lock.try_lock()
             } else {
                 lock.try_lock_shared()
@@ -430,6 +558,45 @@ impl CommandHelper {
             })?;
             locks.insert(path.clone(), lock);
         }
+        #[cfg(feature = "git")]
+        if owner_migration {
+            // A command can first inspect the repository through a read-only
+            // helper and later decide to write. Upgrade that existing guard too.
+            locks
+                .get(&path)
+                .expect("repository lock was acquired")
+                .try_lock()
+                .map_err(|error| {
+                    user_error_with_message(
+                        "Cannot acquire exclusive metadata migration lock",
+                        error,
+                    )
+                })?;
+            jj_lib::migration::owner::migrate(self.settings(), &path)
+                .block_on()
+                .map_err(|error| {
+                    user_error_with_message("Cannot migrate repository metadata", error)
+                })?;
+        } else if jj_lib::migration::owner::pending(&path) {
+            return Err(user_error(
+                "Owner metadata migration is incomplete; run a writing command such as `kk status` to resume.",
+            ));
+        }
+        if !read_only {
+            self.lock_owner_workspace(&path)?;
+        }
+        if new_phase && self.data.released_repository_paths.borrow().contains(&path) {
+            self.data
+                .store_factories
+                .refresh_owner_session(&path)
+                .map_err(|error| {
+                    user_error_with_message("Cannot refresh repository metadata", error)
+                })?;
+            self.data
+                .released_repository_paths
+                .borrow_mut()
+                .remove(&path);
+        }
         if path.join("shallow-journal").exists() && !shallow {
             return Err(user_error(
                 "Interrupted shallow maintenance; run `kk shallow` to resume",
@@ -447,6 +614,34 @@ impl CommandHelper {
                  apply, or rbuild to resume",
             ));
         }
+        Ok(())
+    }
+
+    // Establish the invoking workspace's view only after preceding commands have
+    // published. Taking the working-copy lock during snapshot is too late: module
+    // observation can already have read its baseline from the owner session.
+    // Other workspaces keep independent command locks and can run concurrently.
+    fn lock_owner_workspace(&self, repository: &Path) -> Result<(), CommandError> {
+        let Ok(loader) = &self.data.maybe_workspace_loader else {
+            return Ok(());
+        };
+        if loader.repo_path() != repository {
+            return Ok(());
+        }
+        let mut guard = self.data.owner_workspace_lock.borrow_mut();
+        if guard.is_some() {
+            return Ok(());
+        }
+        let state = loader.metadata_dir().join("working_copy");
+        if std::fs::read(state.join("type")).ok().as_deref()
+            != Some(jj_lib::local_working_copy::LocalWorkingCopy::MANAGED_NAME.as_bytes())
+        {
+            return Ok(());
+        }
+        *guard = Some(
+            jj_lib::lock::FileLock::lock(state.join("owner-command.lock"))
+                .map_err(|err| user_error_with_message("Cannot lock owner workspace", err))?,
+        );
         Ok(())
     }
 
@@ -764,15 +959,41 @@ impl CommandHelper {
     fn load_workspace_impl(&self, read_only: bool) -> Result<Workspace, CommandError> {
         let loader = self.workspace_loader()?;
         self.lock_repository_impl(loader.repo_path(), read_only)?;
-        loader
-            .load(
+        #[cfg(feature = "git")]
+        if read_only
+            && std::fs::read_to_string(loader.repo_path().join("store/type"))
+                .is_ok_and(|marker| marker.trim() == jj_lib::git_backend::GitBackend::MANAGED_NAME)
+        {
+            self.data
+                .store_factories
+                .owner_session_readonly(loader.repo_path())
+                .map_err(|error| {
+                    user_error_with_message("Cannot open read-only owner metadata", error)
+                })?;
+        }
+        let workspace = if let Some(("shallow", args)) = self.data.matches.subcommand() {
+            loader.load_for_shallow(
+                &self.data.settings,
+                &self.data.store_factories,
+                &self.data.working_copy_factories,
+                !args.get_flag("dry_run"),
+            )
+        } else if self.is_snapshot_import_command() {
+            loader.load_for_snapshot_import(
                 &self.data.settings,
                 &self.data.store_factories,
                 &self.data.working_copy_factories,
             )
-            .map_err(|err| {
-                map_workspace_load_error(err, self.data.global_args.repository.as_deref())
-            })
+        } else {
+            loader.load(
+                &self.data.settings,
+                &self.data.store_factories,
+                &self.data.working_copy_factories,
+            )
+        };
+        workspace.map_err(|err| {
+            map_workspace_load_error(err, self.data.global_args.repository.as_deref())
+        })
     }
 
     /// Loads permanent submodule repository metadata before recreating a working copy.
@@ -802,13 +1023,27 @@ impl CommandHelper {
     ) -> Result<Workspace, CommandError> {
         let loader = self.new_workspace_loader_at(workspace_root)?;
         self.lock_repository(loader.repo_path())?;
-        loader
-            .load(
+        let workspace = if let Some(("shallow", args)) = self.data.matches.subcommand() {
+            loader.load_for_shallow(
+                settings,
+                &self.data.store_factories,
+                &self.data.working_copy_factories,
+                !args.get_flag("dry_run"),
+            )
+        } else if self.is_snapshot_import_command() {
+            loader.load_for_snapshot_import(
                 settings,
                 &self.data.store_factories,
                 &self.data.working_copy_factories,
             )
-            .map_err(|err| map_workspace_load_error(err, None))
+        } else {
+            loader.load(
+                settings,
+                &self.data.store_factories,
+                &self.data.working_copy_factories,
+            )
+        };
+        workspace.map_err(|err| map_workspace_load_error(err, None))
     }
 
     /// Loads a repair target without following its possibly broken repo pointer.
@@ -919,7 +1154,7 @@ impl CommandHelper {
                     WorkingCopyFreshness::WorkingCopyStale
                     | WorkingCopyFreshness::SiblingOperation => {
                         #[cfg(feature = "git")]
-                        let submodule_checkout = {
+                        let mut submodule_checkout = {
                             drop(locked_ws);
                             crate::commands::submodule::prepare_checkout(
                                 ui,
@@ -927,14 +1162,16 @@ impl CommandHelper {
                                 Some(&stale_wc_commit),
                                 &desired_wc_commit,
                                 true,
+                                false,
                             )
                             .await?
                         };
                         #[cfg(feature = "git")]
                         crate::commands::submodule::unload_before_checkout(
                             &workspace_command,
-                            &submodule_checkout,
-                        )?;
+                            &mut submodule_checkout,
+                        )
+                        .await?;
                         #[cfg(feature = "git")]
                         let locked_ws = workspace_command
                             .workspace
@@ -1208,22 +1445,15 @@ pub(crate) fn base_ignores_for_workspace(
     workspace_root: &Path,
     store: &Store,
 ) -> Result<Arc<GitIgnoreFile>, GitIgnoreError> {
-    let get_excludes_file_path = |config: &gix::config::File| -> Option<PathBuf> {
-        // TODO: maybe use path() and interpolate(), which can process non-utf-8
-        // path on Unix.
-        if let Some(value) = config.string("core.excludesFile") {
-            let home_dir = command.config_env().home_dir();
-            let path = str::from_utf8(&value)
-                .ok()
-                .map(|value| jj_lib::file_util::expand_home_path(value, home_dir))?;
-            // The configured path is usually absolute, but if it's relative,
-            // the "git" command would read the file at the work-tree directory.
-            Some(workspace_root.join(path))
-        } else {
-            xdg_config_home().map(|x| x.join("git").join("ignore"))
-        }
-    };
+    base_ignores_for_workspace_with_home(command.config_env().home_dir(), workspace_root, store)
+}
 
+#[cfg(feature = "git")]
+pub(crate) fn git_excludes_file_path(
+    home_dir: Option<&Path>,
+    workspace_root: &Path,
+    config: &gix::config::File,
+) -> Option<PathBuf> {
     fn xdg_config_home() -> Option<PathBuf> {
         if let Ok(x) = std::env::var("XDG_CONFIG_HOME")
             && !x.is_empty()
@@ -1233,14 +1463,37 @@ pub(crate) fn base_ignores_for_workspace(
         etcetera::home_dir().ok().map(|home| home.join(".config"))
     }
 
+    // TODO: maybe use path() and interpolate(), which can process non-utf-8
+    // path on Unix.
+    if let Some(value) = config.string("core.excludesFile") {
+        let path = str::from_utf8(&value)
+            .ok()
+            .map(|value| jj_lib::file_util::expand_home_path(value, home_dir))?;
+        // The configured path is usually absolute, but if it's relative,
+        // the "git" command would read the file at the work-tree directory.
+        Some(workspace_root.join(path))
+    } else {
+        xdg_config_home().map(|x| x.join("git").join("ignore"))
+    }
+}
+
+#[cfg(feature = "git")]
+pub(crate) fn base_ignores_for_workspace_with_home(
+    home_dir: Option<&Path>,
+    workspace_root: &Path,
+    store: &Store,
+) -> Result<Arc<GitIgnoreFile>, GitIgnoreError> {
     let mut git_ignores = GitIgnoreFile::empty();
     if let Ok(git_backend) = jj_lib::git::get_git_backend(store) {
         let git_repo = git_backend.git_repo();
-        if let Some(excludes_file_path) = get_excludes_file_path(&git_repo.config_snapshot()) {
+        if let Some(excludes_file_path) =
+            git_excludes_file_path(home_dir, workspace_root, &git_repo.config_snapshot())
+        {
             git_ignores = git_ignores.chain_with_file(RepoPath::root(), excludes_file_path)?;
         }
     } else if let Ok(git_config) = gix::config::File::from_globals()
-        && let Some(excludes_file_path) = get_excludes_file_path(&git_config)
+        && let Some(excludes_file_path) =
+            git_excludes_file_path(home_dir, workspace_root, &git_config)
     {
         git_ignores = git_ignores.chain_with_file(RepoPath::root(), excludes_file_path)?;
     }
@@ -1846,10 +2099,16 @@ impl WorkspaceCommandHelper {
             return Ok(());
         }
 
-        let checkout =
-            crate::commands::submodule::prepare_checkout(ui, self, Some(commit), commit, true)
-                .await?;
-        crate::commands::submodule::unload_before_checkout(self, &checkout)?;
+        let mut checkout = crate::commands::submodule::prepare_checkout(
+            ui,
+            self,
+            Some(commit),
+            commit,
+            true,
+            false,
+        )
+        .await?;
+        crate::commands::submodule::unload_before_checkout(self, &mut checkout).await?;
         crate::commands::submodule::finish_checkout(ui, self, checkout).await
     }
 
@@ -2398,13 +2657,26 @@ to the current parents may contain changes from multiple commits.
     ) -> Result<SnapshotStats, RunnerError> {
         #[cfg(all(feature = "git", feature = "watchman"))]
         let owner = self.shared_watchman_query.is_none();
-        let result = self.snapshot_working_copy_inner(ui, config).await;
+        let mut result = self.snapshot_working_copy_inner(ui, config).await;
         #[cfg(all(feature = "git", feature = "watchman"))]
         if owner
             && let Some(query) = self.shared_watchman_query.take()
             && result.is_ok()
         {
             query.publish(self).await;
+        }
+        if let Some(metadata) = self.workspace.repo_loader().owner_metadata() {
+            if result.is_ok() {
+                if metadata.has_pending_changes()
+                    && let Err(err) = metadata.commit()
+                {
+                    result = Err(RunnerError::event_sink(CliEventSinkError(
+                        user_error_with_message("Failed to publish owner metadata", err),
+                    )));
+                }
+            } else {
+                metadata.abort();
+            }
         }
         result
     }
@@ -2438,6 +2710,9 @@ to the current parents may contain changes from multiple commits.
                 .map_err(|err| CliEventSinkError(err.into()))?;
         #[cfg(feature = "git")]
         let submodule_root = self.workspace_root().to_owned();
+        #[cfg(feature = "git")]
+        let submodule_owner_scope = crate::commands::submodule::owner_scope(self)
+            .map_err(|err| CliEventSinkError(err.into()))?;
         let workspace_name = self.workspace_name().to_owned();
         let repo = self.repo().clone();
         let options = config.snapshot_options();
@@ -2567,9 +2842,11 @@ to the current parents may contain changes from multiple commits.
         if self.options.integrate_operation {
             #[cfg(feature = "git")]
             if submodule_states_changed {
-                submodule_states
-                    .save(&submodule_root)
-                    .map_err(|err| CliEventSinkError(err.into()))?;
+                match &submodule_owner_scope {
+                    Some(scope) => submodule_states.save_managed(scope),
+                    None => submodule_states.save(&submodule_root),
+                }
+                .map_err(|err| CliEventSinkError(err.into()))?;
             }
             locked_ws
                 .finish(self.user_repo.repo.op_id().clone())
@@ -2631,6 +2908,10 @@ to the current parents may contain changes from multiple commits.
             tx,
             id_prefix_context,
             checkout_requested: false,
+            restore_cached_modules: false,
+            gitlinks_only: false,
+            owner_moves: Vec::new(),
+            owner_targets: Vec::new(),
             workspace_removal_expected: false,
         }
     }
@@ -2645,6 +2926,10 @@ to the current parents may contain changes from multiple commits.
     ) -> Result<CheckoutStats, CommandError> {
         let FinishWorkspaceTransactionOptions {
             checkout_requested,
+            restore_cached_modules,
+            gitlinks_only,
+            owner_moves,
+            owner_targets,
             require_current,
             workspace_removal_expected,
         } = options;
@@ -2696,7 +2981,8 @@ to the current parents may contain changes from multiple commits.
         };
 
         #[cfg(feature = "git")]
-        let submodule_checkout = if self.may_update_working_copy
+        let mut submodule_checkout = if self.may_update_working_copy
+            && !(gitlinks_only && self.workspace.repo_loader().owner_metadata().is_some())
             && let Some(new) = &maybe_new_wc_commit
         {
             let force = (checkout_requested
@@ -2713,13 +2999,27 @@ to the current parents may contain changes from multiple commits.
                     maybe_old_wc_commit.as_ref(),
                     new,
                     force,
+                    restore_cached_modules,
                 )
                 .await?,
             )
         } else {
             None
         };
-
+        #[cfg(feature = "git")]
+        if !owner_moves.is_empty() || !owner_targets.is_empty() {
+            if self.workspace.repo_loader().owner_metadata().is_none() {
+                return Err(internal_error(
+                    "Module directory moves require owner metadata",
+                ));
+            }
+            submodule_checkout
+                .as_mut()
+                .ok_or_else(|| {
+                    internal_error("Module directory moves require a working-copy checkout")
+                })?
+                .extend_owner_updates(owner_moves, owner_targets);
+        }
         self.user_repo = ReadonlyUserRepo::new(
             self.options
                 .maybe_commit_transaction_checked(tx, description, require_current)
@@ -2733,8 +3033,8 @@ to the current parents may contain changes from multiple commits.
         if self.may_update_working_copy {
             if let Some(new_commit) = &maybe_new_wc_commit {
                 #[cfg(feature = "git")]
-                if let Some(checkout) = &submodule_checkout {
-                    crate::commands::submodule::unload_before_checkout(self, checkout)?;
+                if let Some(checkout) = &mut submodule_checkout {
+                    crate::commands::submodule::unload_before_checkout(self, checkout).await?;
                 }
 
                 checkout_stats = update_working_copy(
@@ -3123,16 +3423,47 @@ pub struct WorkspaceCommandTransaction<'a> {
     /// Cache of index built against the current MutableRepo state.
     id_prefix_context: OnceCell<IdPrefixContext>,
     checkout_requested: bool,
+    restore_cached_modules: bool,
+    gitlinks_only: bool,
+    owner_moves: Vec<(PathBuf, PathBuf)>,
+    owner_targets: Vec<(jj_lib::metadata::Identity, CommitId)>,
     workspace_removal_expected: bool,
 }
 
 struct FinishWorkspaceTransactionOptions {
     checkout_requested: bool,
+    restore_cached_modules: bool,
+    gitlinks_only: bool,
+    owner_moves: Vec<(PathBuf, PathBuf)>,
+    owner_targets: Vec<(jj_lib::metadata::Identity, CommitId)>,
     require_current: bool,
     workspace_removal_expected: bool,
 }
 
 impl WorkspaceCommandTransaction<'_> {
+    /// For an existing gitlink-only rewrite whose caller coordinates module
+    /// writes. Native parent checkout preserves those working directories.
+    #[cfg(feature = "git")]
+    pub(crate) fn mark_gitlink_only_update(&mut self) {
+        self.gitlinks_only = true;
+    }
+
+    /// Includes a module directory move in the parent checkout's durable plan.
+    #[cfg(feature = "git")]
+    pub(crate) fn add_owner_module_move(&mut self, source: PathBuf, destination: PathBuf) {
+        self.owner_moves.push((source, destination));
+    }
+
+    /// Includes a preflighted module checkout in the owner's durable plan.
+    #[cfg(feature = "git")]
+    pub(crate) fn add_owner_module_target(
+        &mut self,
+        id: jj_lib::metadata::Identity,
+        pin: CommitId,
+    ) {
+        self.owner_targets.push((id, pin));
+    }
+
     /// Suppresses the missing-workspace warning for intentional removal.
     pub(crate) fn expect_workspace_removal(&mut self) {
         self.workspace_removal_expected = true;
@@ -3258,6 +3589,10 @@ impl WorkspaceCommandTransaction<'_> {
             helper,
             mut tx,
             checkout_requested,
+            restore_cached_modules,
+            gitlinks_only,
+            owner_moves,
+            owner_targets,
             workspace_removal_expected,
             ..
         } = self;
@@ -3282,6 +3617,10 @@ impl WorkspaceCommandTransaction<'_> {
                 description,
                 FinishWorkspaceTransactionOptions {
                     checkout_requested,
+                    restore_cached_modules,
+                    gitlinks_only,
+                    owner_moves,
+                    owner_targets,
                     require_current,
                     workspace_removal_expected,
                 },
@@ -3289,8 +3628,11 @@ impl WorkspaceCommandTransaction<'_> {
             .await
     }
 
+    /// Restores retained module state for an explicit history or bundle update.
+    /// Ordinary edit/new checkout keeps cached module work at its saved pin.
     pub fn request_submodule_checkout(&mut self) {
         self.checkout_requested = true;
+        self.restore_cached_modules = true;
     }
 
     /// Returns the wrapped [`Transaction`] for circumstances where
@@ -3330,6 +3672,54 @@ pub fn find_workspace_dir(cwd: &Path) -> &Path {
     cwd.ancestors()
         .find(|path| jj_lib::workspace::has_workspace_metadata(path))
         .unwrap_or(cwd)
+}
+
+// Redirect only the invoking CLI workspace. Internal loaders must still be able
+// to finish interrupted legacy maintenance in each child's original store.
+fn invoking_workspace_loader(
+    factory: &dyn WorkspaceLoaderFactory,
+    root: &Path,
+) -> Result<Box<dyn WorkspaceLoader>, WorkspaceLoadError> {
+    #[cfg(feature = "git")]
+    {
+        let alias_error = |source| WorkspaceLoadError::Path(jj_lib::file_util::PathError {
+            path: root.join(".kk/managed-module"),
+            source,
+        });
+        if let Some(alias) = jj_lib::submodule::managed_adoption::alias::ModuleAlias::read(root)
+            .map_err(alias_error)?
+        {
+            let owner = alias.owner_root(root).map_err(alias_error)?;
+            return factory.create(&owner);
+        }
+    }
+    let loader = factory.create(root)?;
+    #[cfg(feature = "git")]
+    {
+        let owner =
+            jj_lib::migration::owner::root_repository(loader.repo_path()).map_err(|error| {
+                WorkspaceLoadError::Path(jj_lib::file_util::PathError {
+                    path: loader.repo_path().to_owned(),
+                    source: io::Error::other(error),
+                })
+            })?;
+        if owner != loader.repo_path() {
+            for ancestor in root.ancestors().skip(1) {
+                if let Ok(parent) = factory.create(ancestor)
+                    && parent.repo_path() == owner
+                {
+                    return Ok(parent);
+                }
+            }
+            return Err(WorkspaceLoadError::Path(jj_lib::file_util::PathError {
+                path: root.to_owned(),
+                source: io::Error::other(
+                    "Shared submodule must be accessed through its owner workspace",
+                ),
+            }));
+        }
+    }
+    Ok(loader)
 }
 
 fn map_workspace_load_error(err: WorkspaceLoadError, user_wc_path: Option<&str>) -> CommandError {
@@ -4654,10 +5044,11 @@ impl<'a> CliRunner<'a> {
         // Use cwd-relative workspace configs to resolve aliases.
         // WorkspaceLoader::init() won't do any heavy lifting other
         // than the path resolution.
-        let maybe_cwd_workspace_loader = self
-            .workspace_loader_factory
-            .create(find_workspace_dir(&cwd))
-            .map_err(|err| map_workspace_load_error(err, Some(".")));
+        let maybe_cwd_workspace_loader = invoking_workspace_loader(
+            self.workspace_loader_factory.as_ref(),
+            find_workspace_dir(&cwd),
+        )
+        .map_err(|err| map_workspace_load_error(err, Some(".")));
         config_env.reload_system_config(&mut raw_config)?;
         config_env.reload_user_config(&mut raw_config)?;
         if let Ok(loader) = &maybe_cwd_workspace_loader {
@@ -4713,10 +5104,9 @@ impl<'a> CliRunner<'a> {
             // TODO: maybe path should be canonicalized by WorkspaceLoader?
             let abs_path = cwd.join(path);
             let abs_path = dunce::canonicalize(&abs_path).unwrap_or(abs_path);
-            let loader = self
-                .workspace_loader_factory
-                .create(&abs_path)
-                .map_err(|err| map_workspace_load_error(err, Some(path)));
+            let loader =
+                invoking_workspace_loader(self.workspace_loader_factory.as_ref(), &abs_path)
+                    .map_err(|err| map_workspace_load_error(err, Some(path)));
             let sync_from = matches
                 .subcommand_matches("bundle")
                 .is_some_and(|matches| matches.subcommand_name() == Some("sync-from"));
@@ -4769,6 +5159,8 @@ impl<'a> CliRunner<'a> {
         )?;
         let command_helper_data = CommandHelperData {
             repository_locks: Default::default(),
+            released_repository_paths: Default::default(),
+            owner_workspace_lock: Default::default(),
             app: self.app,
             cwd,
             string_args,
@@ -4798,7 +5190,13 @@ impl<'a> CliRunner<'a> {
                     };
                     Box::new(AsyncCliDispatchFn(f))
                 });
-        dispatch.call(ui, &command_helper).await
+        let result = dispatch.call(ui, &command_helper).await;
+        command_helper
+            .data
+            .store_factories
+            .finish_owner_metadata(result.is_ok())
+            .map_err(|err| user_error_with_message("Failed to publish owner metadata", err))?;
+        result
     }
 
     #[must_use]

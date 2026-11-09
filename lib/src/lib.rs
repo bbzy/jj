@@ -49,6 +49,7 @@ pub mod evolution;
 pub mod extensions_map;
 pub use jj_core::files;
 pub use jj_local_util::file_util;
+pub use jj_local_util::metadata;
 pub mod fileset;
 pub use jj_core::filtered_tree_writer;
 use jj_dsl::fileset_parser;
@@ -78,6 +79,8 @@ pub mod lfs;
 #[cfg(feature = "git")]
 mod lfs_manifest;
 pub mod local_working_copy;
+pub mod managed_op_store;
+pub mod managed_workspace_store;
 pub use jj_core::matchers;
 pub use jj_core::merge;
 pub use jj_core::merged_tree;

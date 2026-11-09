@@ -94,6 +94,7 @@ use tempfile::TempDir;
 use crate::test_backend::TestBackendFactory;
 
 pub mod git;
+pub mod legacy_submodule;
 pub mod proptest;
 pub mod test_backend;
 
@@ -156,9 +157,10 @@ pub fn hermetic_git() {
 
 pub fn new_temp_dir() -> TempDir {
     hermetic_git();
+    let parent = std::fs::canonicalize(std::env::temp_dir()).unwrap();
     tempfile::Builder::new()
         .prefix("jj-test-")
-        .tempdir()
+        .tempdir_in(parent)
         .unwrap()
 }
 

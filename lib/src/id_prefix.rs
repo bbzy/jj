@@ -46,6 +46,8 @@ pub enum IdPrefixIndexLoadError {
     Resolution(#[from] RevsetResolutionError),
     #[error("Failed to evaluate short-prefixes disambiguation revset")]
     Evaluation(#[from] RevsetEvaluationError),
+    #[error("Failed to load imported commit IDs")]
+    Imported(#[source] jj_core::backend::BackendError),
 }
 
 struct DisambiguationData {
@@ -57,6 +59,34 @@ struct Indexes {
     commit_change_ids: Vec<(CommitId, ChangeId)>,
     commit_index: IdIndex<CommitId, u32, 4>,
     change_index: IdIndex<ChangeId, u32, 4>,
+}
+
+impl Indexes {
+    fn from_ids(commit_change_ids: Vec<(CommitId, ChangeId)>) -> Self {
+        let mut commit_index = IdIndex::with_capacity(commit_change_ids.len());
+        let mut change_index = IdIndex::with_capacity(commit_change_ids.len());
+        for (i, (commit_id, change_id)) in commit_change_ids.iter().enumerate() {
+            let i: u32 = i.try_into().unwrap();
+            commit_index.insert(commit_id, i);
+            change_index.insert(change_id, i);
+        }
+        Self {
+            commit_change_ids,
+            commit_index: commit_index.build(),
+            change_index: change_index.build(),
+        }
+    }
+}
+
+enum Disambiguation {
+    Expression(DisambiguationData),
+    Ids(Indexes),
+    Imported {
+        load: Box<
+            dyn Fn() -> jj_core::backend::BackendResult<Vec<(CommitId, ChangeId)>> + Send + Sync,
+        >,
+        indexes: OnceCell<Indexes>,
+    },
 }
 
 impl DisambiguationData {
@@ -73,18 +103,7 @@ impl DisambiguationData {
                 .evaluate()?;
 
             let commit_change_ids: Vec<_> = revset.commit_change_ids().try_collect().block_on()?;
-            let mut commit_index = IdIndex::with_capacity(commit_change_ids.len());
-            let mut change_index = IdIndex::with_capacity(commit_change_ids.len());
-            for (i, (commit_id, change_id)) in commit_change_ids.iter().enumerate() {
-                let i: u32 = i.try_into().unwrap();
-                commit_index.insert(commit_id, i);
-                change_index.insert(change_id, i);
-            }
-            Ok(Indexes {
-                commit_change_ids,
-                commit_index: commit_index.build(),
-                change_index: change_index.build(),
-            })
+            Ok(Indexes::from_ids(commit_change_ids))
         })
     }
 }
@@ -114,7 +133,7 @@ impl IdIndexSourceEntry<ChangeId> for &'_ (CommitId, ChangeId) {
 /// Manages configuration and cache of commit/change ID disambiguation index.
 #[derive(Default)]
 pub struct IdPrefixContext {
-    disambiguation: Option<DisambiguationData>,
+    disambiguation: Option<Disambiguation>,
     extensions: Arc<RevsetExtensions>,
 }
 
@@ -127,20 +146,53 @@ impl IdPrefixContext {
     }
 
     pub fn disambiguate_within(mut self, expression: Arc<UserRevsetExpression>) -> Self {
-        self.disambiguation = Some(DisambiguationData {
+        self.disambiguation = Some(Disambiguation::Expression(DisambiguationData {
             expression,
             indexes: OnceCell::new(),
-        });
+        }));
         self
+    }
+
+    /// Builds a formatting index from imported commits outside the owner history.
+    pub fn from_commit_change_ids(ids: Vec<(CommitId, ChangeId)>) -> Self {
+        Self {
+            disambiguation: Some(Disambiguation::Ids(Indexes::from_ids(ids))),
+            extensions: Arc::default(),
+        }
+    }
+
+    /// Defers imported history reads until a shortest-prefix expression needs them.
+    pub fn from_commit_change_ids_loader(
+        load: impl Fn() -> jj_core::backend::BackendResult<Vec<(CommitId, ChangeId)>>
+        + Send
+        + Sync
+        + 'static,
+    ) -> Self {
+        Self {
+            disambiguation: Some(Disambiguation::Imported {
+                load: Box::new(load),
+                indexes: OnceCell::new(),
+            }),
+            extensions: Arc::default(),
+        }
     }
 
     /// Loads disambiguation index once, returns a borrowed index to
     /// disambiguate commit/change IDs.
     pub fn populate(&self, repo: &dyn Repo) -> Result<IdPrefixIndex<'_>, IdPrefixIndexLoadError> {
-        let indexes = if let Some(disambiguation) = &self.disambiguation {
-            Some(disambiguation.indexes(repo, self.extensions.symbol_resolvers())?)
-        } else {
-            None
+        let indexes = match &self.disambiguation {
+            Some(Disambiguation::Expression(data)) => {
+                Some(data.indexes(repo, self.extensions.symbol_resolvers())?)
+            }
+            Some(Disambiguation::Ids(indexes)) => Some(indexes),
+            Some(Disambiguation::Imported { load, indexes }) => {
+                Some(indexes.get_or_try_init(|| {
+                    load()
+                        .map(Indexes::from_ids)
+                        .map_err(IdPrefixIndexLoadError::Imported)
+                })?)
+            }
+            None => None,
         };
         Ok(IdPrefixIndex { indexes })
     }

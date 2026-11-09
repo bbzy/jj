@@ -22,6 +22,7 @@ pub mod git_backend;
 mod protos;
 #[cfg(feature = "testing")]
 pub mod secret_backend;
+mod tree_cache;
 
 #[cfg(test)]
 mod tests {
