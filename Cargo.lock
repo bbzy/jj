@@ -2999,6 +2999,7 @@ dependencies = [
  "pollster",
  "prost",
  "ref-cast",
+ "rusqlite",
  "rustversion",
  "smallvec",
  "tempfile",
