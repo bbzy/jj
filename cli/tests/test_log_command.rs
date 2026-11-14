@@ -26,6 +26,66 @@ use test_case::test_case;
 use crate::common::TestEnvironment;
 use crate::common::to_toml_value;
 
+#[test]
+fn test_log_shared_query_matches_uncached_filters() {
+    let test_env = TestEnvironment::default();
+    test_env.run_jj_in(".", ["init", "repo"]).success();
+    let work = test_env.work_dir("repo");
+    work.run_jj(["describe", "-m", "left"]).success();
+    work.run_jj(["new", "root()", "-m", "right"]).success();
+    work.run_jj(["new", "-m", "tip"]).success();
+    let template =
+        r#"change_id.shortest() ++ ' ' ++ commit_id.shortest() ++ ' ' ++ description ++ '\n'"#;
+    for scope in ["all()", "@", "root()", "none()", "at_operation(@-, all())"] {
+        for priority in [
+            "present(@)",
+            "root()",
+            "all()",
+            "at_operation(@-, @)",
+            "description(regex:'.*')",
+        ] {
+            for options in [
+                vec![],
+                vec!["--limit", "1"],
+                vec!["--limit", "0"],
+                vec!["--reversed"],
+                vec!["--no-graph"],
+                vec!["--count"],
+                vec!["--config=revsets.short-prefixes=root()"],
+                vec!["-r", "@"],
+            ] {
+                let priority = format!("--config=revsets.log-graph-prioritize={priority}");
+                let query = format!("--config=revsets.log={scope}");
+                // This filter accepts every candidate but disables the index-only
+                // shared path, providing the existing implementation as an oracle.
+                let filtered =
+                    format!("--config=revsets.log=\"({scope}) & description(regex:'.*')\"");
+                let run = |config: &str| {
+                    let mut args = vec!["log", &priority, config];
+                    if !options.contains(&"--count") {
+                        args.extend(["-T", template]);
+                    }
+
+                    args.extend(options.iter().copied());
+                    work.run_jj(args).success()
+                };
+                let cached = run(&query);
+                let reference = run(&filtered);
+                assert_eq!(
+                    cached.stdout.raw(),
+                    reference.stdout.raw(),
+                    "{scope}, {priority}, {options:?}"
+                );
+                assert_eq!(
+                    cached.stderr.raw(),
+                    reference.stderr.raw(),
+                    "{scope}, {priority}, {options:?}"
+                );
+            }
+        }
+    }
+}
+
 #[test_case(false, false; "graph_with_snapshot")]
 #[test_case(false, true; "graph_without_snapshot")]
 #[test_case(true, false; "flat_with_snapshot")]

@@ -27,6 +27,7 @@ use jj_core::index::ResolvedChangeTargets;
 use jj_core::object_id::HexPrefix;
 use jj_core::object_id::ObjectId;
 use jj_core::object_id::PrefixResolution;
+use jj_core::revset_backend::Revset;
 use jj_core::revset_backend::RevsetEvaluationError;
 use jj_core::view::View;
 use once_cell::sync::OnceCell;
@@ -151,6 +152,41 @@ impl IdPrefixContext {
             indexes: OnceCell::new(),
         }));
         self
+    }
+
+    /// Populates the formatting index from an already evaluated query.
+    /// The caller must ensure it has the same scope as this context's expression.
+    pub fn populate_with_revset(
+        &self,
+        repo: &dyn Repo,
+        revset: &dyn Revset,
+    ) -> Result<IdPrefixIndex<'_>, IdPrefixIndexLoadError> {
+        if let Some(Disambiguation::Expression(data)) = &self.disambiguation {
+            let indexes = data.indexes.get_or_try_init(|| {
+                let ids = revset.commit_change_ids().try_collect().block_on()?;
+                Ok::<_, IdPrefixIndexLoadError>(Indexes::from_ids(ids))
+            })?;
+            Ok(IdPrefixIndex {
+                indexes: Some(indexes),
+            })
+        } else {
+            self.populate(repo)
+        }
+    }
+
+    /// Returns an expression's completed result without triggering evaluation.
+    /// Contexts are scoped to one repository view; callers must match the scope.
+    pub fn cached_commit_ids(&self) -> Option<Vec<CommitId>> {
+        let Some(Disambiguation::Expression(data)) = &self.disambiguation else {
+            return None;
+        };
+        data.indexes.get().map(|indexes| {
+            indexes
+                .commit_change_ids
+                .iter()
+                .map(|(id, _)| id.clone())
+                .collect()
+        })
     }
 
     /// Builds a formatting index from imported commits outside the owner history.
