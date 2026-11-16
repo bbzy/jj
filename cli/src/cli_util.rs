@@ -2711,6 +2711,13 @@ to the current parents may contain changes from multiple commits.
         let owner = self.shared_watchman_query.is_none();
         let mut result = self.snapshot_working_copy_inner(ui, config).await;
         #[cfg(all(feature = "git", feature = "watchman"))]
+        if let Ok(stats) = &result
+            && (!stats.untracked_paths.is_empty() || !stats.invalid_utf8_paths.is_empty())
+            && let Some(query) = &self.shared_watchman_query
+        {
+            query.mark_incomplete();
+        }
+        #[cfg(all(feature = "git", feature = "watchman"))]
         if owner
             && let Some(query) = self.shared_watchman_query.take()
             && result.is_ok()
@@ -2746,7 +2753,7 @@ to the current parents may contain changes from multiple commits.
             .await
             .map_err(|err| CliEventSinkError(err.into()))?;
         #[cfg(all(feature = "git", feature = "watchman"))]
-        if self.shared_watchman_query.is_none() && submodule_task.has_candidates() {
+        if self.shared_watchman_query.is_none() {
             self.shared_watchman_query =
                 crate::commands::submodule::snapshot::SharedQuery::start(self).await;
         }
