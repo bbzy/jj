@@ -322,7 +322,7 @@ mod tests {
     use crate::settings::UserSettings;
     use crate::submodule::managed::ManagedModules;
     use crate::tests::TestResult;
-    use crate::working_copy::WorkingCopy;
+    use crate::working_copy::WorkingCopy as _;
 
     struct Fixture {
         _directory: tempfile::TempDir,
