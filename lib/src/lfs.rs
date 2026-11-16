@@ -33,6 +33,7 @@ use futures::AsyncRead;
 use futures::AsyncReadExt as _;
 use futures::StreamExt as _;
 use futures::io::AllowStdIo;
+use jj_core::lfs_pointer::POINTER_LIMIT;
 use tempfile::NamedTempFile;
 
 use crate::backend::TreeValue;
@@ -60,7 +61,6 @@ use crate::repo_path::RepoPath;
 use crate::repo_path::RepoPathBuf;
 use crate::store::Store;
 
-const POINTER_LIMIT: u64 = 1024;
 #[cfg(test)]
 const VERSION: &str = "https://git-lfs.github.com/spec/v1";
 

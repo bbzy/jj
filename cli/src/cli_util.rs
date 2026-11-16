@@ -369,6 +369,7 @@ impl CommandHelper {
             || (name == "workspace" && nested == Some("root"))
             || (name == "util" && nested == Some("backend"))
             || (name == "lfs" && nested == Some("list"))
+            || (name == "file" && matches!(nested, Some("size" | "content")))
             || (name == "debug"
                 && matches!(
                     nested,
@@ -962,6 +963,11 @@ impl CommandHelper {
     #[instrument(skip_all)]
     pub fn load_workspace(&self) -> Result<Workspace, CommandError> {
         self.load_workspace_impl(false)
+    }
+
+    /// Loads workspace storage without permitting repository metadata writes.
+    pub(crate) fn load_workspace_readonly(&self) -> Result<Workspace, CommandError> {
+        self.load_workspace_impl(true)
     }
 
     fn load_workspace_impl(&self, read_only: bool) -> Result<Workspace, CommandError> {
