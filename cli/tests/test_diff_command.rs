@@ -4299,6 +4299,30 @@ fn test_diff_revisions() {
 }
 
 #[test]
+fn test_diff_copy_cache_is_shared_across_workspace_processes() {
+    let mut test_env = TestEnvironment::default();
+    test_env.add_env_var("KK_LOG", "jj_git_backend=debug");
+    test_env.run_jj_in(".", ["init", "repo"]).success();
+    let work_dir = test_env.work_dir("repo");
+    work_dir.write_file("a", "original content\n");
+    work_dir.run_jj(["new"]).success();
+    work_dir.remove_file("a");
+    work_dir.write_file("b", "original content\n");
+    work_dir.run_jj(["describe", "-m", "renamed"]).success();
+    let args = ["diff", "-r", "subject(renamed)", "--summary"];
+    let cold = work_dir.run_jj(args).success();
+    assert_eq!(cold.stdout.raw(), "R {a => b}\n");
+    assert!(!cold.stderr.raw().contains("copy record cache hit"));
+    work_dir
+        .run_jj(["workspace", "add", "../second", "-r", "root()"])
+        .success();
+    let second = test_env.work_dir("second");
+    let warm = second.run_jj(args).success();
+    assert_eq!(warm.stdout, cold.stdout);
+    assert!(warm.stderr.raw().contains("copy record cache hit"));
+}
+
+#[test]
 fn test_diff_rename_in_merge_commit() {
     let test_env = TestEnvironment::default();
     test_env.run_jj_in(".", ["init", "repo"]).success();
