@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use std::collections::HashSet;
 use std::assert_matches;
 use std::path::Path;
 use std::slice;
@@ -245,7 +246,7 @@ fn test_concurrent_operations() -> TestResult {
 }
 
 fn assert_heads(repo: &dyn Repo, expected: Vec<&CommitId>) {
-    let expected = expected.iter().copied().cloned().collect();
+    let expected: HashSet<_> = expected.into_iter().cloned().collect();
     assert_eq!(*repo.view().heads(), expected);
 }
 
