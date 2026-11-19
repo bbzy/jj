@@ -2788,7 +2788,7 @@ to the current parents may contain changes from multiple commits.
             .await
             .map_err(|err| CliEventSinkError(err.into()))?;
         #[cfg(all(feature = "git", feature = "watchman"))]
-        if self.shared_watchman_query.is_none() {
+        if self.shared_watchman_query.is_none() && submodule_task.requires_shared_watchman_query() {
             self.shared_watchman_query =
                 crate::commands::submodule::snapshot::SharedQuery::start(self).await;
         }
