@@ -1457,6 +1457,8 @@ struct VerifiedAttributeMatcher {
 
 struct FsmonitorMatcher {
     matcher: Option<Box<dyn Matcher>>,
+    #[cfg(feature = "git")]
+    exact_path_count: Option<usize>,
     verified_attributes: Option<VerifiedAttributeMatcher>,
     attribute_paths: HashSet<RepoPathBuf>,
     watchman_clock: Option<crate::protos::local_working_copy::WatchmanClock>,
@@ -2447,6 +2449,25 @@ impl TreeState {
         let (invalid_utf8_paths_tx, invalid_utf8_paths_rx) = channel();
         let (deleted_files_tx, deleted_files_rx) = channel();
 
+        #[cfg(feature = "git")]
+        let blob_batch = {
+            use jj_git_backend::snapshot_pack::MIN_BLOBS;
+
+            let exact_path_count = if let Some(files) = &probed_files {
+                Some(files.len())
+            } else if !policies_changed
+                && force_tracking_matcher.visit(RepoPath::root()).is_nothing()
+            {
+                monitor.exact_path_count
+            } else {
+                None
+            };
+            exact_path_count
+                .is_none_or(|count| count >= MIN_BLOBS)
+                .then(|| crate::git::get_git_backend(&self.store).ok())
+                .flatten()
+                .map(|backend| backend.snapshot_blob_batch())
+        };
         let tracked_attributes = AtomicBool::new(true);
         trace_span!("traverse filesystem").in_scope(|| -> Result<(), SnapshotError> {
             let snapshotter = FileSnapshotter {
@@ -2468,6 +2489,8 @@ impl TreeState {
                 max_new_file_size: *max_new_file_size,
                 #[cfg(feature = "git")]
                 lfs: lfs.as_ref(),
+                #[cfg(feature = "git")]
+                blob_batch: blob_batch.as_ref(),
                 eol: eol.as_ref(),
                 attributes: attributes.as_deref(),
                 probe_changed: None,
@@ -2565,6 +2588,10 @@ impl TreeState {
         is_dirty |= !deleted_files.is_empty();
         for file in &deleted_files {
             tree_builder.set_or_remove(file.clone(), None);
+        }
+        #[cfg(feature = "git")]
+        if let Some(batch) = blob_batch {
+            trace_span!("publish snapshot blob batch").in_scope(|| batch.finish())?;
         }
         let mut changed_file_states = file_states_rx.into_iter().collect_vec();
         #[cfg(feature = "git")]
@@ -2729,6 +2756,8 @@ impl TreeState {
                 max_new_file_size: options.max_new_file_size,
                 #[cfg(feature = "git")]
                 lfs: None,
+                #[cfg(feature = "git")]
+                blob_batch: None,
                 eol: None,
                 attributes: None,
                 probe_changed: Some(&changed),
@@ -2855,6 +2884,8 @@ impl TreeState {
             .is_none_or(|changed_files| !changed_files.is_empty());
         let mut verified_attributes = None;
         let mut attribute_paths = HashSet::new();
+        #[cfg(feature = "git")]
+        let mut exact_path_count = None;
         let matcher: Option<Box<dyn Matcher>> = match changed_files {
             None => None,
             Some(changed_files) => {
@@ -2867,6 +2898,8 @@ impl TreeState {
                     // Scan it to preserve invalid-filename diagnostics.
                     return Ok(FsmonitorMatcher {
                         matcher: None,
+                        #[cfg(feature = "git")]
+                        exact_path_count: None,
                         verified_attributes: None,
                         attribute_paths,
                         watchman_clock,
@@ -2919,6 +2952,10 @@ impl TreeState {
                         files: Arc::new(verified_files),
                     });
                 }
+                #[cfg(feature = "git")]
+                if rule_prefixes.is_empty() {
+                    exact_path_count = Some(repo_paths.len());
+                }
                 let files = FilesMatcher::new(repo_paths);
                 let matcher: Box<dyn Matcher> = if rule_prefixes.is_empty() {
                     Box::new(files)
@@ -2931,6 +2968,8 @@ impl TreeState {
         };
         Ok(FsmonitorMatcher {
             matcher,
+            #[cfg(feature = "git")]
+            exact_path_count,
             verified_attributes,
             attribute_paths,
             watchman_clock,
@@ -3016,6 +3055,8 @@ struct FileSnapshotter<'a> {
     max_new_file_size: u64,
     #[cfg(feature = "git")]
     lfs: Option<&'a crate::lfs::WorkingCopyConversion>,
+    #[cfg(feature = "git")]
+    blob_batch: Option<&'a jj_git_backend::snapshot_pack::Batch<'a>>,
     eol: Option<&'a crate::eol::EolRules>,
     attributes: Option<&'a RepositoryAttributes>,
     probe_changed: Option<&'a AtomicBool>,
@@ -3941,6 +3982,15 @@ impl FileSnapshotter<'_> {
                 message: "Failed to convert the EOL".to_string(),
                 err: err.into(),
             })?;
+        #[cfg(feature = "git")]
+        if !conversion.is_lfs
+            && !conversion.was_recorded_lfs
+            && let Some(batch) = self.blob_batch
+            && let Some((_, name)) = path.split()
+            && !matches!(name.as_internal_str(), ".gitattributes" | ".gitignore" | ".kklfs")
+        {
+            return Ok(batch.stage(contents).await?);
+        }
         Ok(self.store().write_file(path, &mut contents).await?)
     }
 

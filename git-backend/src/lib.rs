@@ -24,6 +24,7 @@ pub mod metadata;
 mod protos;
 #[cfg(feature = "testing")]
 pub mod secret_backend;
+pub mod snapshot_pack;
 mod tree_cache;
 
 #[cfg(test)]
@@ -48,3 +49,4 @@ pub mod lfs_state;
 
 /// Persisted Git history completeness.
 pub mod history;
+
