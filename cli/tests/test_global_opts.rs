@@ -1126,7 +1126,7 @@ fn test_default_config() -> TestResult {
     let output = run_jj(&test_env.work_dir(""), &["init", "repo"]);
     insta::assert_snapshot!(output, @r#"
     ------- stderr -------
-    Initialized repo in "repo"
+    Initialized repo in "$TEST_ENV/repo"
     [EOF]
     "#);
 

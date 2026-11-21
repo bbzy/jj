@@ -74,9 +74,14 @@ fn test_workspaces_invalid_name() {
 #[test]
 fn test_workspaces_add_second_and_third_workspace() {
     let test_env = TestEnvironment::default();
-    test_env.run_jj_in(".", ["init", "main"]).success();
     let main_dir = test_env.work_dir("main");
     let secondary_dir = test_env.work_dir("secondary");
+    let output = test_env.run_jj_in(".", ["init", main_dir.root().to_str().unwrap()]);
+    insta::assert_snapshot!(output, @r#"
+    ------- stderr -------
+    Initialized repo in "$TEST_ENV/main"
+    [EOF]
+    "#);
 
     main_dir.write_file("file", "contents");
     main_dir.run_jj(["commit", "-m", "initial"]).success();
@@ -87,10 +92,16 @@ fn test_workspaces_add_second_and_third_workspace() {
     [EOF]
     ");
 
-    let output = main_dir.run_jj(["workspace", "add", "--name", "second", "../secondary"]);
+    let output = main_dir.run_jj([
+        "workspace",
+        "add",
+        "--name",
+        "second",
+        secondary_dir.root().to_str().unwrap(),
+    ]);
     insta::assert_snapshot!(output.normalize_backslash(), @r#"
     ------- stderr -------
-    Created workspace in "../secondary"
+    Created workspace in "$TEST_ENV/secondary"
     Working copy  (@) now at: rzvqmyuk bcc858e1 (empty) (no description set)
     Parent commit (@-)      : qpvuntsm 7b22a8cb initial
     Added 1 files, modified 0 files, removed 0 files
@@ -129,7 +140,7 @@ fn test_workspaces_add_second_and_third_workspace() {
     let output = main_dir.run_jj(["workspace", "add", "--name", "third", "../third"]);
     insta::assert_snapshot!(output.normalize_backslash(), @r#"
     ------- stderr -------
-    Created workspace in "../third"
+    Created workspace in "$TEST_ENV/third"
     Working copy  (@) now at: nuwvvtmy d55e769c (empty) (no description set)
     Parent commit (@-)      : qpvuntsm 7b22a8cb initial
     Added 1 files, modified 0 files, removed 0 files
@@ -169,7 +180,7 @@ fn test_workspaces_add_with_message() {
     // Check that the newly created workspace has a description for the commit
     insta::assert_snapshot!(output.normalize_backslash(), @r#"
     ------- stderr -------
-    Created workspace in "../secondary"
+    Created workspace in "$TEST_ENV/secondary"
     Working copy  (@) now at: pmmvwywv 47a2d9a1 (empty) add second workspace
     Parent commit (@-)      : qpvuntsm 7b22a8cb initial
     Added 1 files, modified 0 files, removed 0 files
@@ -210,7 +221,7 @@ fn test_workspaces_add_with_message() {
 
     insta::assert_snapshot!(output.normalize_backslash(), @r#"
     ------- stderr -------
-    Created workspace in "../quaternary"
+    Created workspace in "$TEST_ENV/quaternary"
     Working copy  (@) now at: nppvrztz 0bfa7004 (empty) (no description set)
     Parent commit (@-)      : qpvuntsm 7b22a8cb initial
     Added 1 files, modified 0 files, removed 0 files
@@ -380,7 +391,7 @@ fn test_workspaces_add_at_operation() {
     let output = main_dir.run_jj(["workspace", "add", "--at-op=@-", "../secondary"]);
     insta::assert_snapshot!(output.normalize_backslash(), @r#"
     ------- stderr -------
-    Created workspace in "../secondary"
+    Created workspace in "$TEST_ENV/secondary"
     Working copy  (@) now at: rzvqmyuk b8772476 (empty) (no description set)
     Parent commit (@-)      : qpvuntsm 9e4b0b91 1
     Added 1 files, modified 0 files, removed 0 files
@@ -451,7 +462,7 @@ fn test_workspaces_add_workspace_at_revision() {
     ]);
     insta::assert_snapshot!(output.normalize_backslash(), @r#"
     ------- stderr -------
-    Created workspace in "../secondary"
+    Created workspace in "$TEST_ENV/secondary"
     Working copy  (@) now at: zxsnswpr ea5860fb (empty) (no description set)
     Parent commit (@-)      : qpvuntsm 27473635 first
     Added 1 files, modified 0 files, removed 0 files
@@ -546,7 +557,7 @@ fn test_workspaces_add_workspace_multiple_revisions() {
     ]);
     insta::assert_snapshot!(output.normalize_backslash(), @r#"
     ------- stderr -------
-    Created workspace in "../merged"
+    Created workspace in "$TEST_ENV/merged"
     Working copy  (@) now at: wmwvqwsz 2d7c9a2d (empty) (no description set)
     Parent commit (@-)      : mzvwutvl eba7f49e third
     Parent commit (@-)      : kkmpptxz 62444a45 second
@@ -591,7 +602,7 @@ fn test_workspaces_add_workspace_from_subdir() {
     let output = subdir_dir.run_jj(["workspace", "add", "../../secondary"]);
     insta::assert_snapshot!(output.normalize_backslash(), @r#"
     ------- stderr -------
-    Created workspace in "../../secondary"
+    Created workspace in "$TEST_ENV/secondary"
     Working copy  (@) now at: rzvqmyuk dea1be10 (empty) (no description set)
     Parent commit (@-)      : qpvuntsm 80b67806 initial
     Added 1 files, modified 0 files, removed 0 files
@@ -620,7 +631,7 @@ fn test_workspaces_add_workspace_in_current_workspace() {
     let output = main_dir.run_jj(["workspace", "add", "secondary"]);
     insta::assert_snapshot!(output.normalize_backslash(), @r#"
     ------- stderr -------
-    Created workspace in "secondary"
+    Created workspace in "$TEST_ENV/main/secondary"
     Warning: Workspace created inside current directory. If this was unintentional, delete the "secondary" directory and run `kk workspace forget secondary` to remove it.
     Working copy  (@) now at: pmmvwywv 058f604d (empty) (no description set)
     Parent commit (@-)      : qpvuntsm 7b22a8cb initial
@@ -640,7 +651,7 @@ fn test_workspaces_add_workspace_in_current_workspace() {
     let output = main_dir.run_jj(["workspace", "add", "./third"]);
     insta::assert_snapshot!(output.normalize_backslash(), @r#"
     ------- stderr -------
-    Created workspace in "third"
+    Created workspace in "$TEST_ENV/main/third"
     Working copy  (@) now at: zxsnswpr 1c1effec (empty) (no description set)
     Parent commit (@-)      : qpvuntsm 7b22a8cb initial
     Added 1 files, modified 0 files, removed 0 files
@@ -675,7 +686,7 @@ fn test_workspace_add_override_path_in_store() {
     let output = main_dir.run_jj(["workspace", "add", "--name", "second", "../secondary"]);
     insta::assert_snapshot!(output.normalize_backslash(), @r#"
     ------- stderr -------
-    Created workspace in "../secondary"
+    Created workspace in "$TEST_ENV/secondary"
     Working copy  (@) now at: pmmvwywv 058f604d (empty) (no description set)
     Parent commit (@-)      : qpvuntsm 7b22a8cb initial
     Added 1 files, modified 0 files, removed 0 files
@@ -709,7 +720,7 @@ fn test_workspace_add_override_path_in_store() {
     let output = main_dir.run_jj(["workspace", "add", "--name", "second", "../tertiary"]);
     insta::assert_snapshot!(output.normalize_backslash(), @r#"
     ------- stderr -------
-    Created workspace in "../tertiary"
+    Created workspace in "$TEST_ENV/tertiary"
     Working copy  (@) now at: spxsnpux 96ef6c50 (empty) (no description set)
     Parent commit (@-)      : qpvuntsm 7b22a8cb initial
     Added 1 files, modified 0 files, removed 0 files
