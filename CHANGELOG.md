@@ -12,6 +12,9 @@ and this project adheres to
 
 ### Breaking changes
 
+* Remote builds moved to craft-on-remote (`cor craft`). Remove any custom
+  `ui.open_rbuild` bindings. Use `kk sync-current` to prepare remote checkouts.
+
 * `kk shallow` now removes all eligible ancestors of immutable heads by default,
   keeping one immutable snapshot per branch unless references or development
   bases require more. Use `--before "7 days ago"` for a time cutoff.
@@ -47,18 +50,12 @@ and this project adheres to
   Tracked files, ordinary untracked files, nested repositories, and submodules
   are preserved.
 
-* `kk rbuild` runs configured builds over SSH, sharing empty sparse
-  repository pools between persistent per-profile workspaces. It captures fixed
-  revisions, transfers commits and LFS contents with bundles, follows submodule
-  pins, and supports logs, status, verified downloads, and local postprocessing.
-
 * `kk bundle sync-to [user@]host:path` uses system SSH to transfer missing
   snapshot commits, trees, blobs, and selected LFS contents in one V3 bundle.
   It preserves commit identities with shallow boundaries and supports incremental
-  deepening with journaled index recovery. Remote builds use these snapshots.
-  It initializes
-  empty destinations and saves remote work before switching revisions; `-r`
-  selects history and `--no-edit` leaves the remote working copy unchanged.
+  deepening with journaled index recovery. It initializes empty destinations
+  and saves remote work before switching revisions. The `-r` option selects
+  history, and `--no-edit` leaves the remote working copy unchanged.
 
 * `kk bundle pack <REVSET> <FILE>` transfers commit graphs and LFS payloads
   without remotes. `kk bundle apply <FILE>` restores exact commits;
