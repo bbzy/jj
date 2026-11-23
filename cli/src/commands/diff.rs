@@ -18,7 +18,9 @@ use futures::TryStreamExt as _;
 use futures::future::try_join_all;
 use itertools::Itertools as _;
 use jj_lib::copies::CopyRecords;
+use jj_lib::matchers::Matcher;
 use jj_lib::merge::Diff;
+use jj_lib::merged_tree::MergedTree;
 use jj_lib::repo::Repo as _;
 use jj_lib::rewrite::merge_commit_trees;
 use tracing::instrument;
@@ -113,6 +115,23 @@ pub(crate) struct DiffArgs {
 }
 
 impl DiffArgs {
+    #[cfg(feature = "git")]
+    pub(crate) fn change(revset: &str) -> Self {
+        Self {
+            revisions: Some(vec![revset.to_owned().into()]),
+            ..Self::default()
+        }
+    }
+
+    #[cfg(feature = "git")]
+    pub(crate) fn comparison(base: &str, target: &str) -> Self {
+        Self {
+            from: Some(base.to_owned().into()),
+            to: Some(target.to_owned().into()),
+            ..Self::default()
+        }
+    }
+
     pub(crate) fn preview(revision: String, path: String) -> Self {
         Self {
             revisions: Some(vec![revision.into()]),
@@ -137,10 +156,60 @@ pub(crate) async fn render(
     workspace_command: &WorkspaceCommandHelper,
     args: &DiffArgs,
 ) -> Result<(), CommandError> {
-    let repo = workspace_command.repo();
     let fileset_expression = workspace_command.parse_file_patterns(ui, &args.paths)?;
     let matcher = fileset_expression.to_matcher();
 
+    let (from_tree, to_tree, copy_records) =
+        diff_trees(ui, workspace_command, args, &matcher).await?;
+
+    // -T disables both short/long rendering formats, but it might be okay to
+    // enable long format if explicitly specified (assuming -T is for short or
+    // summary output.)
+    let maybe_template;
+    let diff_renderer;
+    if let Some(text) = &args.template {
+        let language = workspace_command.commit_template_language();
+        let template = workspace_command
+            .parse_template(ui, &language, text)?
+            .labeled(["diff"]);
+        maybe_template = Some(template);
+        diff_renderer = workspace_command.diff_renderer(vec![]);
+    } else {
+        maybe_template = None;
+        diff_renderer = workspace_command.diff_renderer_for(&args.format)?;
+    }
+
+    ui.request_pager();
+    if let Some(template) = &maybe_template {
+        let tree_diff = from_tree.diff_with_copies(&to_tree, &matcher, &copy_records);
+        show_templated(ui.stdout_formatter().as_mut(), tree_diff, template).await?;
+    }
+    diff_renderer
+        .show_diff(
+            ui,
+            ui.stdout_formatter().as_mut(),
+            Diff::new(&from_tree, &to_tree),
+            &matcher,
+            &copy_records,
+            ui.term_width(),
+        )
+        .await?;
+    print_unmatched_explicit_paths(
+        ui,
+        workspace_command,
+        &fileset_expression,
+        [&from_tree, &to_tree],
+    )
+    .await?;
+    Ok(())
+}
+pub(crate) async fn diff_trees(
+    ui: &Ui,
+    workspace_command: &WorkspaceCommandHelper,
+    args: &DiffArgs,
+    matcher: &dyn Matcher,
+) -> Result<(MergedTree, MergedTree, CopyRecords), CommandError> {
+    let repo = workspace_command.repo();
     let from_tree;
     let to_tree;
     let mut copy_records = CopyRecords::default();
@@ -155,7 +224,7 @@ pub(crate) async fn render(
         from_tree = from.tree();
         to_tree = to.tree();
 
-        let records = get_copy_records(repo.store(), from.id(), to.id(), &matcher).await?;
+        let records = get_copy_records(repo.store(), from.id(), to.id(), matcher).await?;
         copy_records.add_records(records);
     } else {
         let revision_args = args
@@ -203,50 +272,11 @@ pub(crate) async fn render(
 
         for p in &parents {
             for to in &heads {
-                let records = get_copy_records(repo.store(), p.id(), to.id(), &matcher).await?;
+                let records = get_copy_records(repo.store(), p.id(), to.id(), matcher).await?;
                 copy_records.add_records(records);
             }
         }
     }
 
-    // -T disables both short/long rendering formats, but it might be okay to
-    // enable long format if explicitly specified (assuming -T is for short or
-    // summary output.)
-    let maybe_template;
-    let diff_renderer;
-    if let Some(text) = &args.template {
-        let language = workspace_command.commit_template_language();
-        let template = workspace_command
-            .parse_template(ui, &language, text)?
-            .labeled(["diff"]);
-        maybe_template = Some(template);
-        diff_renderer = workspace_command.diff_renderer(vec![]);
-    } else {
-        maybe_template = None;
-        diff_renderer = workspace_command.diff_renderer_for(&args.format)?;
-    }
-
-    ui.request_pager();
-    if let Some(template) = &maybe_template {
-        let tree_diff = from_tree.diff_with_copies(&to_tree, &matcher, &copy_records);
-        show_templated(ui.stdout_formatter().as_mut(), tree_diff, template).await?;
-    }
-    diff_renderer
-        .show_diff(
-            ui,
-            ui.stdout_formatter().as_mut(),
-            Diff::new(&from_tree, &to_tree),
-            &matcher,
-            &copy_records,
-            ui.term_width(),
-        )
-        .await?;
-    print_unmatched_explicit_paths(
-        ui,
-        workspace_command,
-        &fileset_expression,
-        [&from_tree, &to_tree],
-    )
-    .await?;
-    Ok(())
+    Ok((from_tree, to_tree, copy_records))
 }
