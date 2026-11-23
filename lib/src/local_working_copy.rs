@@ -1759,9 +1759,9 @@ impl TreeState {
     fn exec_policy(&self) -> ExecChangePolicy {
         // Probing may create a temporary file. Only mutations need this policy;
         // reading the recorded tree must leave the working-copy directory alone.
-        *self.exec_policy.get_or_init(|| {
-            ExecChangePolicy::new(self.exec_change_setting, &self.state_path)
-        })
+        *self
+            .exec_policy
+            .get_or_init(|| ExecChangePolicy::new(self.exec_change_setting, &self.state_path))
     }
 
     fn managed_snapshot_boundary(&self) -> MillisSinceEpoch {
@@ -2245,7 +2245,9 @@ impl TreeState {
         monitor: &FsmonitorMatcher,
         allow_narrowed_scan: bool,
     ) -> Result<Option<(bool, SnapshotStats)>, SnapshotError> {
+        options.check_cancelled()?;
         let SnapshotOptions {
+            cancelled,
             submodule_updates,
             base_ignores,
             progress,
@@ -2322,6 +2324,7 @@ impl TreeState {
         } else {
             None
         };
+        options.check_cancelled()?;
         if probed_changes
             .as_ref()
             .is_some_and(|changes| changes.paths.is_empty())
@@ -2461,6 +2464,7 @@ impl TreeState {
                 deleted_files_tx,
                 error: OnceLock::new(),
                 progress: *progress,
+                cancelled: *cancelled,
                 max_new_file_size: *max_new_file_size,
                 #[cfg(feature = "git")]
                 lfs: lfs.as_ref(),
@@ -2705,6 +2709,7 @@ impl TreeState {
                 invalid_utf8_paths_tx,
                 deleted_files_tx,
                 error: OnceLock::new(),
+                cancelled: options.cancelled,
                 progress: None,
                 max_new_file_size: options.max_new_file_size,
                 #[cfg(feature = "git")]
@@ -2982,6 +2987,7 @@ struct FileSnapshotter<'a> {
     invalid_utf8_paths_tx: Sender<(RepoPathBuf, OsString)>,
     deleted_files_tx: Sender<RepoPathBuf>,
     error: OnceLock<SnapshotError>,
+    cancelled: Option<&'a (dyn Fn() -> bool + Send + Sync)>,
     progress: Option<&'a SnapshotProgress<'a>>,
     max_new_file_size: u64,
     #[cfg(feature = "git")]
@@ -3062,6 +3068,9 @@ impl FileSnapshotter<'_> {
         directory_to_visit: DirectoryToVisit<'scope>,
         scope: &rayon::Scope<'scope>,
     ) -> Result<(), SnapshotError> {
+        if self.cancelled.is_some_and(|cancel| cancel()) {
+            return Err(SnapshotError::Cancelled);
+        }
         let DirectoryToVisit {
             dir,
             disk_dir,
@@ -3198,6 +3207,9 @@ impl FileSnapshotter<'_> {
         scope: &rayon::Scope<'scope>,
         attributes: Option<(&DirectoryRules, &mut gix_attributes::search::Outcome)>,
     ) -> Result<Option<(PresentDirEntryKind, String)>, SnapshotError> {
+        if self.cancelled.is_some_and(|cancel| cancel()) {
+            return Err(SnapshotError::Cancelled);
+        }
         let (entry, file_name) = entry;
         if self
             .probe_changed
@@ -3416,6 +3428,9 @@ impl FileSnapshotter<'_> {
         mut new_file_state: FileState,
         attributes: PathAttributes,
     ) -> Result<(), SnapshotError> {
+        if self.cancelled.is_some_and(|cancel| cancel()) {
+            return Err(SnapshotError::Cancelled);
+        }
         if let Some(changed) = self.probe_changed {
             let clean = if let Some(current) = maybe_current_file_state {
                 new_file_state.conversion_policy = current.conversion_policy;
@@ -5652,7 +5667,8 @@ mod tests {
         let mut config = crate::config::StackedConfig::with_defaults();
         config.add_layer(crate::config::ConfigLayer::parse(
             crate::config::ConfigSource::User,
-            "user.name='Test User'\nuser.email='test@example.invalid'\nsnapshot.max-new-file-size=67108864\n",
+            "user.name='Test \
+             User'\nuser.email='test@example.invalid'\nsnapshot.max-new-file-size=67108864\n",
         )?);
         let settings = UserSettings::from_config_and_home_dir(config, None)?;
         let store = modules.initialize_store(module.id, &settings, gix::hash::Kind::Sha1)?;
@@ -5700,6 +5716,7 @@ mod tests {
         assert_eq!(state.own_mtime, MillisSinceEpoch(0));
         std::thread::sleep(Duration::from_millis(2));
         let options = SnapshotOptions {
+            cancelled: None,
             submodule_updates: &[],
             base_ignores: GitIgnoreFile::empty(),
             progress: None,
@@ -5800,6 +5817,7 @@ mod tests {
             owner.commit()?;
 
             let options = SnapshotOptions {
+                cancelled: None,
                 submodule_updates: &[],
                 base_ignores: GitIgnoreFile::empty(),
                 progress: None,
@@ -5901,6 +5919,7 @@ mod tests {
         // Keep this validation-cache test outside the racy millisecond bucket.
         std::thread::sleep(Duration::from_millis(2));
         let options = SnapshotOptions {
+            cancelled: None,
             submodule_updates: &[],
             base_ignores: GitIgnoreFile::empty(),
             progress: None,

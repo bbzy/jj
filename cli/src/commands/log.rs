@@ -41,6 +41,7 @@ use tracing::instrument;
 use crate::cli_util::CommandHelper;
 use crate::cli_util::LogContentFormat;
 use crate::cli_util::RevisionArg;
+use crate::cli_util::WorkspaceCommandHelper;
 use crate::cli_util::format_template;
 use crate::command_error::CommandError;
 use crate::complete;
@@ -74,7 +75,7 @@ use crate::ui::Ui;
 ///
 /// [log node style]:
 ///     https://docs.jj-vcs.dev/latest/config/#node-style
-#[derive(clap::Args, Clone, Debug)]
+#[derive(clap::Args, Clone, Debug, Default)]
 pub(crate) struct LogArgs {
     /// Which revisions to show
     ///
@@ -133,6 +134,20 @@ pub(crate) struct LogArgs {
     diff_format: DiffFormatArgs,
 }
 
+impl LogArgs {
+    pub(crate) fn history(revset: String, limit: usize, template: String) -> Self {
+        Self {
+            revisions: (!revset.is_empty())
+                .then(|| RevisionArg::from(revset))
+                .into_iter()
+                .collect(),
+            limit: (limit != 0).then_some(limit),
+            template: Some(template),
+            ..Self::default()
+        }
+    }
+}
+
 #[instrument(skip_all)]
 pub(crate) async fn cmd_log(
     ui: &mut Ui,
@@ -141,6 +156,17 @@ pub(crate) async fn cmd_log(
 ) -> Result<(), CommandError> {
     let workspace_command = command.workspace_helper(ui).await?;
     command.finish_workspace_read_preparation()?;
+    render_log(ui, &workspace_command, args, async |_, _| Ok(())).await
+}
+
+/// A graph consumer can collect the rendered bytes for each commit, including its
+/// synthetic nodes, and apply backpressure before the traversal advances.
+pub(crate) async fn render_log(
+    ui: &mut Ui,
+    workspace_command: &WorkspaceCommandHelper,
+    args: &LogArgs,
+    mut node_finished: impl AsyncFnMut(Commit, usize) -> Result<(), CommandError>,
+) -> Result<(), CommandError> {
     let settings = workspace_command.settings();
 
     let fileset_expression = workspace_command.parse_file_patterns(ui, &args.paths)?;
@@ -400,8 +426,8 @@ pub(crate) async fn cmd_log(
                     graphlog_edges.push(GraphEdge::missing((parent, false)));
                 }
                 update_unmatched_explicit_paths(&commit).await?;
-                let within_graph =
-                    with_content_format.sub_width(graph.width(&key, &graphlog_edges));
+                let width = graph.width(&key, &graphlog_edges);
+                let within_graph = with_content_format.sub_width(width);
                 within_graph
                     .write(ui.new_formatter(&mut buffer).as_mut(), async |formatter| {
                         template.format(&commit, formatter)
@@ -449,6 +475,7 @@ pub(crate) async fn cmd_log(
                         &String::from_utf8_lossy(&buffer),
                     )?;
                 }
+                node_finished(commit.unwrap(), width).await?;
             }
         } else {
             let id_stream: LocalBoxStream<Result<CommitId, RevsetEvaluationError>> = {
