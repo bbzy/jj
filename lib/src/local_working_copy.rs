@@ -2569,7 +2569,13 @@ impl TreeState {
             attribute_rules_unchanged &= !deleted_files.iter().any(|path| is_attributes_path(path));
         }
         ordinary_file_updates &= deleted_files.is_empty();
+        #[cfg(feature = "git")]
+        let mut touched_lfs = false;
         for (path, update) in tree_entries_rx {
+            #[cfg(feature = "git")]
+            {
+                touched_lfs |= update.touches_lfs;
+            }
             ordinary_file_updates &= update.replaces_file && !has_snapshot_control_component(&path);
             let value = update.value;
             if let Some(verified) = verified_attributes
@@ -2608,7 +2614,13 @@ impl TreeState {
                     .restore_ordinary_files(&new_tree, eol.as_ref(), &self.target_eol_strategy)
                     .await?;
                 let manifest = lfs
-                    .into_snapshot_manifest(&self.working_copy_path, &new_tree)
+                    .into_snapshot_manifest(
+                        &self.working_copy_path,
+                        &new_tree,
+                        ordinary_file_updates
+                            && !touched_lfs
+                            && new_tree.tree_ids() == &scanned_tree_ids,
+                    )
                     .await?;
                 let tree = manifest.write_tree(&new_tree).await?;
                 let path = crate::lfs_manifest::path();
@@ -3067,6 +3079,8 @@ struct FileSnapshotter<'a> {
 struct SnapshotTreeUpdate {
     value: MergedTreeValue,
     replaces_file: bool,
+    #[cfg(feature = "git")]
+    touches_lfs: bool,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -3732,6 +3746,8 @@ impl FileSnapshotter<'_> {
                 Ok(Some(SnapshotTreeUpdate {
                     value: new_tree_values,
                     replaces_file,
+                    #[cfg(feature = "git")]
+                    touches_lfs: conversion.is_lfs || conversion.was_recorded_lfs,
                 }))
             } else {
                 Ok(None)
