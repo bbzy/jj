@@ -28,6 +28,7 @@ use crate::command_error::CommandError;
 use crate::command_error::user_error;
 use crate::commit_templater::AnnotationLine;
 use crate::complete;
+use crate::formatter::Formatter;
 use crate::templater::TemplateRenderer;
 use crate::ui::Ui;
 
@@ -108,18 +109,19 @@ pub(crate) async fn cmd_file_annotate(
         .await?;
     let annotation = annotator.to_annotation();
 
-    render_file_annotation(repo.as_ref(), ui, &template, &annotation)?;
-    Ok(())
+    ui.request_pager();
+    ui.with_buffered_stdout_formatter(async |formatter| {
+        render_file_annotation(repo.as_ref(), formatter, &template, &annotation)
+    })
+    .await
 }
 
 fn render_file_annotation(
     repo: &dyn Repo,
-    ui: &mut Ui,
+    formatter: &mut dyn Formatter,
     template_render: &TemplateRenderer<'_, AnnotationLine>,
     annotation: &FileAnnotation,
 ) -> Result<(), CommandError> {
-    ui.request_pager();
-    let mut formatter = ui.stdout_formatter();
     let mut last_id = None;
     // At least in cases where the repository was kk-initialized shallowly,
     // then unshallow'd with git, some changes will not have a commit id
@@ -139,7 +141,7 @@ fn render_file_annotation(
             original_line_number: line_origin.line_number + 1,
             first_line_in_hunk,
         };
-        template_render.format(&annotation_line, formatter.as_mut())?;
+        template_render.format(&annotation_line, formatter)?;
         last_id = Some(line_origin.commit.id());
     }
 
