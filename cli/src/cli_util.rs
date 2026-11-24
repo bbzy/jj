@@ -3050,7 +3050,9 @@ to the current parents may contain changes from multiple commits.
             return Ok(SnapshotStats::default());
         };
 
-        self.user_repo = ReadonlyUserRepo::new(repo);
+        if !Arc::ptr_eq(&self.user_repo.repo, &repo) {
+            self.user_repo = ReadonlyUserRepo::new(repo);
+        }
         #[cfg(feature = "git")]
         let mut submodule_updates = Vec::new();
         #[cfg(feature = "git")]
