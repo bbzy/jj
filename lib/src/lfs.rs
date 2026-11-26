@@ -113,6 +113,15 @@ impl Cache {
 
     /// Opens and verifies a cached payload. Missing payloads remain pointers.
     pub fn open(&self, pointer: &Pointer) -> io::Result<Option<File>> {
+        self.open_cancellable(pointer, || Ok(()))
+    }
+
+    pub(crate) fn open_cancellable(
+        &self,
+        pointer: &Pointer,
+        check: impl Fn() -> io::Result<()>,
+    ) -> io::Result<Option<File>> {
+        check()?;
         if !pointer.can_materialize() {
             return Ok(None);
         }
@@ -139,6 +148,7 @@ impl Cache {
         let mut buffer = [0; 65536];
         let mut size = 0;
         loop {
+            check()?;
             let count = file.read(&mut buffer)?;
             if count == 0 {
                 break;
@@ -524,6 +534,16 @@ pub async fn list_files(
     root: &Path,
     tree: &MergedTree,
 ) -> io::Result<Vec<ListEntry>> {
+    list_files_cancellable(store, root, tree, || Ok(())).await
+}
+
+pub(crate) async fn list_files_cancellable(
+    store: &Store,
+    root: &Path,
+    tree: &MergedTree,
+    check: impl Fn() -> io::Result<()>,
+) -> io::Result<Vec<ListEntry>> {
+    check()?;
     get_git_backend(store).map_err(io::Error::other)?;
     let lfs = WorkingCopyConversion::new(store, root, tree, AttributeSource::Revision)
         .await?
@@ -531,6 +551,7 @@ pub async fn list_files(
     let mut entries = Vec::new();
     let mut tree_entries = tree.entries_matching(&EverythingMatcher);
     while let Some((path, value)) = tree_entries.next().await {
+        check()?;
         let value = value.map_err(io::Error::other)?;
         if !lfs.matches(&path)? {
             continue;

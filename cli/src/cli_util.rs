@@ -343,7 +343,11 @@ impl SnapshotCancellation {
         self.wake.notify_one();
     }
 
-    fn is_cancelled(&self) -> bool {
+    pub(crate) fn flag(&self) -> &std::sync::atomic::AtomicBool {
+        &self.flag
+    }
+
+    pub(crate) fn is_cancelled(&self) -> bool {
         self.flag.load(std::sync::atomic::Ordering::Relaxed)
     }
 }
