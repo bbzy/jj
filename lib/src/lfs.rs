@@ -62,6 +62,7 @@ use crate::repo_attributes::RepositoryAttributes;
 use crate::repo_path::RepoPath;
 use crate::repo_path::RepoPathBuf;
 use crate::store::Store;
+use crate::tree::TreeMergeExt as _;
 
 #[cfg(test)]
 const VERSION: &str = "https://git-lfs.github.com/spec/v1";
@@ -433,6 +434,7 @@ impl WorkingCopyConversion {
     ) -> io::Result<MergedTree> {
         let mut builder = None;
         let mut directory_rules: Option<(RepoPathBuf, Arc<DirectoryRules>)> = None;
+        let mut directory_tree = None;
         let mut outcome = gix_attributes::search::Outcome::default();
         let added_files = self
             .added_files
@@ -449,13 +451,32 @@ impl WorkingCopyConversion {
                     directory.to_owned(),
                     self.attributes.directory_rules(directory)?,
                 ));
+                directory_tree = None;
                 outcome = gix_attributes::search::Outcome::default();
             }
             let (_, rules) = directory_rules.as_ref().unwrap();
             if !rules.may_disable_lfs() || rules.at_path(path, &mut outcome).lfs != Some(false) {
                 continue;
             }
-            let values = tree.path_value(path).await.map_err(io::Error::other)?;
+            let values = if let Some((_, basename)) = path.split() {
+                if directory_tree.is_none() {
+                    directory_tree = Some(
+                        tree.trees()
+                            .await
+                            .map_err(io::Error::other)?
+                            .sub_tree_recursive(directory)
+                            .await
+                            .map_err(io::Error::other)?,
+                    );
+                }
+                directory_tree
+                    .as_ref()
+                    .unwrap()
+                    .as_ref()
+                    .map_or_else(Merge::absent, |trees| trees.value(basename).cloned())
+            } else {
+                tree.path_value(path).await.map_err(io::Error::other)?
+            };
             if !values.is_resolved() {
                 return Err(io::Error::other(format!(
                     "Resolve the LFS conflict at {path:?} before disabling LFS"
