@@ -90,6 +90,7 @@ fn test_owner_migration_preserves_partial_history() -> testutils::TestResult {
     let state = jj_lib::shallow::ShallowState {
         graph: Some(jj_lib::shallow::HistoryGraph {
             version: 2,
+            native: Default::default(),
             generation: 17,
             ..Default::default()
         }),
