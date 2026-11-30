@@ -4289,6 +4289,12 @@ impl TreeState {
         let state = &*self;
         let stop = AtomicBool::new(false);
         let cancelled = &stop;
+        let checkout_backend =
+            if old_tree.tree_ids().as_resolved() == Some(self.store.empty_tree_id()) {
+                crate::git::get_git_backend(&self.store).ok()
+            } else {
+                None
+            };
         let results = std::thread::scope(|scope| {
             let mut workers = Vec::new();
             for paths in groups {
@@ -4296,16 +4302,23 @@ impl TreeState {
                     .spawn_scoped(scope, move || {
                         let partition = PrefixMatcher::new(paths);
                         let selection = IntersectionMatcher::new(matcher, partition);
-                        state
-                            .update_files(
-                                old_tree,
-                                new_tree,
-                                &selection,
-                                preserve_coverage,
-                                Some(cancelled),
-                            )
-                            .block_on()
-                            .inspect_err(|_| cancelled.store(true, AtomicOrdering::Relaxed))
+                        let checkout = || {
+                            state
+                                .update_files(
+                                    old_tree,
+                                    new_tree,
+                                    &selection,
+                                    preserve_coverage,
+                                    Some(cancelled),
+                                )
+                                .block_on()
+                        };
+                        if let Some(backend) = checkout_backend {
+                            backend.with_checkout_blob_reader(checkout)
+                        } else {
+                            checkout()
+                        }
+                        .inspect_err(|_| cancelled.store(true, AtomicOrdering::Relaxed))
                     })
                     .map_err(|err| {
                         cancelled.store(true, AtomicOrdering::Relaxed);
