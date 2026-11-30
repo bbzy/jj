@@ -46,6 +46,7 @@ use crate::cli_util::format_template;
 use crate::command_error::CommandError;
 use crate::complete;
 use crate::diff_util::DiffFormatArgs;
+use crate::formatter::Formatter;
 use crate::formatter::FormatterExt as _;
 use crate::graphlog::GraphStyle;
 use crate::graphlog::get_graphlog;
@@ -318,11 +319,9 @@ pub(crate) async fn render_log(
         Ok(())
     };
 
-    {
-        ui.request_pager();
-        let mut formatter = ui.stdout_formatter();
-        let formatter = formatter.as_mut();
-
+    ui.request_pager();
+    let ui = &*ui;
+    let mut render = async |formatter: &mut dyn Formatter| -> Result<(), CommandError> {
         if !args.no_graph {
             let mut raw_output = formatter.raw()?;
             let mut graph = get_graphlog(graph_style, raw_output.as_mut());
@@ -534,16 +533,23 @@ pub(crate) async fn render_log(
             }
         }
 
-        if !unmatched_explicit_paths.is_empty() {
-            let ui_paths = unmatched_explicit_paths
-                .iter()
-                .map(|&path| workspace_command.format_file_path(path))
-                .join(", ");
-            writeln!(
-                ui.warning_default(),
-                "No matching entries for paths: {ui_paths}"
-            )?;
-        }
+        Ok(())
+    };
+    if diff_renderer.is_some() {
+        render(ui.stdout_formatter().as_mut()).await?;
+    } else {
+        ui.with_buffered_stdout_formatter(render).await?;
+    }
+
+    if !unmatched_explicit_paths.is_empty() {
+        let ui_paths = unmatched_explicit_paths
+            .iter()
+            .map(|&path| workspace_command.format_file_path(path))
+            .join(", ");
+        writeln!(
+            ui.warning_default(),
+            "No matching entries for paths: {ui_paths}"
+        )?;
     }
 
     // Check to see if the user might have specified a path when they intended
