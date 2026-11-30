@@ -3118,6 +3118,7 @@ dependencies = [
  "jj-dsl",
  "jj-git-backend",
  "jj-local-util",
+ "libc",
  "maplit",
  "memchr",
  "nix 0.31.3",
