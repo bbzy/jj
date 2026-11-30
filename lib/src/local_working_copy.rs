@@ -81,6 +81,9 @@ use jj_core::matchers::IntersectionMatcher;
 use jj_core::matchers::Matcher;
 use jj_core::matchers::PrefixMatcher;
 use jj_core::matchers::UnionMatcher;
+use jj_core::matchers::Visit;
+use jj_core::matchers::VisitDirs;
+use jj_core::matchers::VisitFiles;
 use jj_core::merge::Merge;
 use jj_core::merge::MergeBuilder;
 use jj_core::merge::SameChange;
@@ -94,6 +97,7 @@ use jj_core::ref_name::WorkspaceNameBuf;
 use jj_core::repo_path::RepoPath;
 use jj_core::repo_path::RepoPathBuf;
 use jj_core::repo_path::RepoPathComponent;
+use jj_core::repo_path::RepoPathComponentBuf;
 use jj_core::store::Store;
 use jj_local_util::file_util::FileIdentity;
 use jj_local_util::file_util::check_symlink_support;
@@ -2557,6 +2561,7 @@ impl TreeState {
                 } else {
                     let directory_to_visit = DirectoryToVisit {
                         dir: RepoPathBuf::root(),
+                        deletion_candidate: None,
                         disk_dir: self.working_copy_path.clone(),
                         git_ignore: base_ignores.clone(),
                         file_states: self.file_states.all(),
@@ -2817,6 +2822,7 @@ impl TreeState {
                     snapshotter.visit_directory(
                         DirectoryToVisit {
                             dir: RepoPathBuf::root(),
+                            deletion_candidate: None,
                             disk_dir: self.working_copy_path.clone(),
                             git_ignore: options.base_ignores.clone(),
                             file_states: self.file_states.all(),
@@ -3076,6 +3082,7 @@ struct DirectoryToVisit<'a> {
     disk_dir: PathBuf,
     git_ignore: Arc<GitIgnoreFile>,
     file_states: FileStates<'a>,
+    deletion_candidate: Option<RepoPathComponentBuf>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -3202,6 +3209,7 @@ impl FileSnapshotter<'_> {
             disk_dir,
             mut git_ignore,
             file_states,
+            deletion_candidate,
         } = directory_to_visit;
 
         let entries = disk_dir.read_dir().and_then(|entries| {
@@ -3292,6 +3300,23 @@ impl FileSnapshotter<'_> {
         {
             return Ok(());
         }
+        let file_states = if let Some(name) = deletion_candidate.as_deref()
+            && file_states.paths().next() != Some(dir.as_ref())
+        {
+            // The visit excludes every other child. A tracked file at the directory
+            // path itself does not belong to the visit and needs the full check.
+            if present_entries.files.contains(name.as_internal_str()) {
+                return Ok(());
+            }
+            let Some(position) = file_states.exact_position_at(&dir, name) else {
+                return Ok(());
+            };
+            FileStates {
+                data: file_states.data.slice(position..position + 1),
+            }
+        } else {
+            file_states
+        };
         self.emit_deleted_files(&dir, file_states, &present_entries);
         Ok(())
     }
@@ -3437,16 +3462,27 @@ impl FileSnapshotter<'_> {
                 self.spawn_ok(scope, move |_| {
                     self.visit_tracked_files(file_states).block_on()
                 });
-            } else if !self.matcher.visit(&path).is_nothing() {
-                let directory_to_visit = DirectoryToVisit {
-                    dir: path,
-                    disk_dir,
-                    git_ignore: git_ignore.clone(),
-                    file_states,
-                };
-                self.spawn_ok(scope, |scope| {
-                    self.visit_directory(directory_to_visit, scope)
-                });
+            } else {
+                let visit = self.matcher.visit(&path);
+                if !visit.is_nothing() {
+                    let deletion_candidate = match visit {
+                        Visit::Specific {
+                            dirs: VisitDirs::Set(dirs),
+                            files: VisitFiles::Set(files),
+                        } if dirs.is_empty() && files.len() == 1 => files.into_iter().next(),
+                        _ => None,
+                    };
+                    let directory_to_visit = DirectoryToVisit {
+                        dir: path,
+                        disk_dir,
+                        git_ignore: git_ignore.clone(),
+                        file_states,
+                        deletion_candidate,
+                    };
+                    self.spawn_ok(scope, |scope| {
+                        self.visit_directory(directory_to_visit, scope)
+                    });
+                }
             }
             // Whether or not the directory path matches, any child file entries
             // shouldn't be touched within the current recursion step.
