@@ -353,10 +353,17 @@ impl WorkingCopyConversion {
     }
 
     pub(crate) fn filter(&self, path: &RepoPath) -> io::Result<Option<bool>> {
+        Self::filter_with_attributes(path, || self.attributes.at_path(path))
+    }
+
+    fn filter_with_attributes(
+        path: &RepoPath,
+        attributes: impl FnOnce() -> io::Result<PathAttributes>,
+    ) -> io::Result<Option<bool>> {
         if crate::lfs_manifest::is_control_file(path) {
             return Ok(Some(false));
         }
-        Ok(self.attributes.at_path(path)?.lfs)
+        Ok(attributes()?.lfs)
     }
 
     pub(crate) fn matches(&self, path: &RepoPath) -> io::Result<bool> {
@@ -580,10 +587,30 @@ pub(crate) async fn list_files_cancellable(
         .expect("Git backend was checked above");
     let mut entries = Vec::new();
     let mut tree_entries = tree.entries_matching(&EverythingMatcher);
+    let mut directory_context: Option<(
+        RepoPathBuf,
+        Arc<DirectoryRules>,
+        gix_attributes::search::Outcome,
+    )> = None;
     while let Some((path, value)) = tree_entries.next().await {
         check()?;
         let value = value.map_err(io::Error::other)?;
-        if !lfs.matches(&path)? {
+        let filter = WorkingCopyConversion::filter_with_attributes(&path, || {
+            let directory = path.parent().unwrap_or(RepoPath::root());
+            if directory_context
+                .as_ref()
+                .is_none_or(|(loaded, _, _)| &**loaded != directory)
+            {
+                directory_context = Some((
+                    directory.to_owned(),
+                    lfs.attributes.directory_rules(directory)?,
+                    gix_attributes::search::Outcome::default(),
+                ));
+            }
+            let (_, rules, outcome) = directory_context.as_mut().unwrap();
+            Ok(rules.at_path(&path, outcome))
+        })?;
+        if !filter.unwrap_or_else(|| lfs.is_recorded(&path)) {
             continue;
         }
 
