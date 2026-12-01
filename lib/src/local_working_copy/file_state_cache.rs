@@ -1087,10 +1087,18 @@ mod tests {
         let rows = map.all().data;
         let old = Signature::managed([1; 16], [2; 16]);
         let new = Signature::managed([1; 16], [3; 16]);
-        let mut metadata = proto::TreeState::default();
+        let mut metadata = proto::TreeState {
+            sparse_patterns: Some(proto::SparsePatterns {
+                prefixes: vec!["old-path".to_owned()],
+            }),
+            ..Default::default()
+        };
         let rebuilt = rebuild_without_pending(dir.path(), &mut metadata, rows, old).unwrap();
         let original = metadata.clone();
         metadata.conversion_fingerprint = Some(42);
+        metadata.sparse_patterns = Some(proto::SparsePatterns {
+            prefixes: vec!["new-path".to_owned()],
+        });
         assert!(
             !reuse_rebuilt_base(dir.path(), &mut metadata, rows.len(), rebuilt, old, true).unwrap()
         );
@@ -1116,6 +1124,12 @@ mod tests {
             reuse_rebuilt_base(dir.path(), &mut metadata, rows.len(), rebuilt, new, true).unwrap()
         );
         assert_eq!(BaseCache::open(dir.path()).unwrap().id, rebuilt.id);
+        assert_eq!(
+            sparse(dir.path(), new).unwrap().sparse_patterns,
+            metadata.sparse_patterns
+        );
+        fs::remove_file(dir.path().join(SPARSE_NAME)).unwrap();
+        assert!(sparse(dir.path(), new).is_none());
 
         let (old_metadata, old_map) = load(dir.path(), old).unwrap();
         assert_eq!(old_metadata, original);
@@ -1141,8 +1155,7 @@ mod tests {
         let mut metadata = proto::TreeState::default();
         let rebuilt = rebuild_without_pending(dir.path(), &mut metadata, rows, old).unwrap();
         let file = dir.path().join(NAME);
-        let original = fs::read(&file).unwrap();
-        let mut bad_body = original.clone();
+        let mut bad_body = fs::read(&file).unwrap();
         *bad_body.last_mut().unwrap() ^= 1;
         fs::write(&file, bad_body).unwrap();
         assert!(
@@ -1150,7 +1163,15 @@ mod tests {
         );
         assert!(load(dir.path(), old).is_none());
 
-        fs::write(&file, original).unwrap();
+        save(dir.path(), &mut metadata, rows, new, true, false);
+        let (_, repaired) = load(dir.path(), new).unwrap();
+        assert!(repaired.snapshot_validated);
+        assert_eq!(
+            repaired.all().entries_to_proto(),
+            map.all().entries_to_proto()
+        );
+
+        let rebuilt = rebuild_without_pending(dir.path(), &mut metadata, rows, old).unwrap();
         fs::create_dir(dir.path().join(DELTA_NAME)).unwrap();
         assert!(
             reuse_rebuilt_base(dir.path(), &mut metadata, rows.len(), rebuilt, new, true).is_err()
