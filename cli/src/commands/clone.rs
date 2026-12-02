@@ -352,7 +352,7 @@ async fn fetch_new_remote(
     let mut tx = workspace_command.start_transaction();
     let (default_branch, import_stats) = {
         let mut git_fetch = GitFetch::new(tx.repo_mut(), subprocess_options, &import_options)?;
-        git_fetch.fetch(
+        git_fetch.fetch_initial(
             remote_name,
             ref_expr,
             &mut GitSubprocessUi::new(ui),

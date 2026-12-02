@@ -317,6 +317,51 @@ fn test_git_clone_default_bookmarks_and_tags() {
 }
 
 #[test]
+fn test_git_clone_excludes_detached_head_outside_fetched_refs() -> TestResult {
+    let test_env = TestEnvironment::default();
+    let source = git::init(test_env.env_root().join("source"));
+    let branch = git::add_commit(&source, "refs/heads/main", "file", b"main", "main", &[]);
+    let other = git::add_commit(&source, "refs/notes/draft", "file", b"draft", "draft", &[]);
+    git::set_head_to_id(&source, other.commit_id);
+
+    test_env
+        .work_dir("")
+        .run_jj(["clone", "source", "dest"])
+        .success();
+    let cloned = gix::open(test_env.work_dir("dest").git_dir())?;
+    assert!(cloned.has_object(branch.commit_id));
+    assert!(!cloned.has_object(other.commit_id));
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn test_git_clone_rejects_non_utf8_fetched_refs() -> TestResult {
+    use bstr::ByteSlice as _;
+    use gix::refs::transaction::PreviousValue;
+
+    let test_env = TestEnvironment::default();
+    let root = test_env.work_dir("");
+    for namespace in ["heads", "tags"] {
+        let source = git::init(test_env.env_root().join(namespace));
+        set_up_non_empty_git_repo(&source);
+        let name = [format!("refs/{namespace}/").as_bytes(), b"byte-\xff"].concat();
+        source.reference(
+            name.as_bstr(),
+            source.head_id()?.detach(),
+            PreviousValue::MustNotExist,
+            "test",
+        )?;
+
+        let output = root.run_jj(["clone", namespace, "dest"]);
+        assert_eq!(output.status.code(), Some(1));
+        assert!(output.stderr.raw().contains("non-UTF-8 ref name"));
+        assert!(!test_env.env_root().join("dest").exists());
+    }
+    Ok(())
+}
+
+#[test]
 fn test_git_clone_tags() {
     let test_env = TestEnvironment::default();
     let root_dir = test_env.work_dir("");
